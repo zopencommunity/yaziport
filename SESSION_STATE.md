@@ -92,21 +92,38 @@ A from-scratch implementation of mio's API over `libc::poll()`:
 6. The IBM rustc's std has its own vendored libc — its dirent is !Send
    and CANNOT be patched; fix at the tokio layer (done in read_dir.rs).
 
+## ✅ TOKIO FULLY VALIDATED ON z/OS (2026-12-25)
+
+The full test binary now passes ALL steps:
+```
+STEP1_OK (spawn/channel/timer)  STEP2_OK (read_dir, 4781 entries)
+STEP3_OK (spawn_blocking)       STEP4_OK process=PROC_OK (SIGCHLD reap!)  exit=0
+```
+
+**The two fixes that completed the unlock:**
+1. SIGCHLD poller in tokio-zos signal/unix.rs (ticks action() every
+   10ms — z/OS LE never delivers SIGCHLD to the handler)
+2. **mio-zos UnixStream::pair() must set_nonblocking(true)** — tokio's
+   signal-driver drain loop reads until WouldBlock; a blocking pipe
+   made it sleep-then-read forever and broadcast() never ran. THIS was
+   the actual hang.
+
+**Gotchas learned in this session (add to the skill):**
+- A link that "succeeds" with the bin crate's rcgu.o MISSING produces a
+  binary with no main → instant SIGKILL (0.07s). Always verify the
+  collection contains the bin crate's own rcgu.o (grep the binary name).
+- tokio::signal is behind the "signal" feature; SignalKind::sigchld()
+  may be absent — use SignalKind::from_raw(libc::SIGCHLD) (correct
+  z/OS numbering — NOT the Linux number 17).
+- Debug env var MIO_ZOS_DEBUG=1 in mio-zos logs every poll (fds,
+  timeouts, ready events); the tokio-zos signal driver has matching
+  eprintln instrumentation (remove before yazi final or leave, it's
+  env-gated).
+
 ## 🔓 Open Work Items (in order)
 
-1. **Finish the SIGCHLD poller validation**: the `tokio-zos`
-   signal/unix.rs patch compiles? (not verified!) then rerun
-   `bash ~/code/yaziport/tokietest_run.sh` (NOTE typo'd filename
-   `tokietest_run.sh`? No — file is `tokiotest_run.sh`) and check the
-   process-spawn step prints `process: PROC_OK` and
-   `ALL_TOKIO_FEATURES_OK`. The previous run was aborted while the
-   script ran (user paused).
-   - If the poller patch fails to compile, check: `globals` is
-     `crate::signal::registry::globals()` (pub(crate) fn) — the patch
-     passes a fn pointer; simplify if needed (call
-     `crate::signal::registry::globals()` directly inside the thread).
-   - Also possible fallback: have the poller use `globals_unchecked()`.
-2. **Once tokio fully validates** → yazi port proper (the M3 surgery):
+1. ~~tokio validation~~ **DONE** ✅
+2. → yazi port proper (the M3 surgery):
    - Pick version: HEAD is 26.9.1 (MSRV 1.100 — too new); older tags
      (v25.x, v0.4.2) declare no rust-version. Clone a v25.x tag,
      survey, decide.

@@ -775,6 +775,11 @@ pub mod net {
 
         pub fn pair() -> io::Result<(UnixStream, UnixStream)> {
             let (a, b) = std::os::unix::net::UnixStream::pair()?;
+            // non-blocking, like upstream mio: tokio's signal driver drains
+            // the pipe until WouldBlock - a blocking stream would hang the
+            // drain loop forever (and never broadcast signals)
+            a.set_nonblocking(true)?;
+            b.set_nonblocking(true)?;
             Ok((UnixStream { std: a }, UnixStream { std: b }))
         }
 

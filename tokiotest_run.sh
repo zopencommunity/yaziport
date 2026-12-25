@@ -45,13 +45,39 @@ EOF
 
 # 2. transfer + link + run on z/OS
 lop_get_file /tmp/tokio_objects.tar.gz /tmp/tokio_objects.tar.gz
-cd /tmp/tokiolink
+cd ~/tokiolink
+cp ~/code/yaziport/lop-support/*.c . 2>/dev/null
+cat > rust_alloc_shims.c <<'SHIMEOF'
+#define _XOPEN_SOURCE 600
+#include <stdlib.h>
+#include <string.h>
+void *__rust_alloc(unsigned long size, unsigned long align) {
+    void *p = 0;
+    if (posix_memalign(&p, align > 8 ? align : 8, size) != 0) return 0;
+    return p;
+}
+void __rust_dealloc(void *ptr, unsigned long s, unsigned long a) { free(ptr); }
+void *__rust_alloc_zeroed(unsigned long size, unsigned long align) {
+    void *p = __rust_alloc(size, align);
+    if (p) memset(p, 0, size);
+    return p;
+}
+void *__rust_realloc(void *ptr, unsigned long s, unsigned long a, unsigned long n) {
+    void *p = __rust_alloc(n, a);
+    if (p) { memcpy(p, ptr, n); free(ptr); }
+    return p;
+}
+SHIMEOF
+chtag -tc ISO8859-1 rust_alloc_shims.c 2>/dev/null
 python3 -c "import gzip; f=gzip.open('/tmp/tokio_objects.tar.gz'); open('/tmp/tokio_objects.tar','wb').write(f.read())"
 rm -rf obj && mkdir obj
 /home/haritha/zopen_23may/zopen/usr/local/altbin/tar xf /tmp/tokio_objects.tar -C obj
 chtag -r obj/*.o 2>/dev/null
 
 CLANG=/home/haritha/install_test/usr/lpp/IBM/oelcpp/v3r0/bin
+for _f in rust_alloc_shims zos_shims user_shims mlock_shims; do
+  [ -f "${_f}.c" ] && $CLANG/clang -mzos-target=zosv2r5 -march=z13 -fzos-le-char-mode=ascii -c "${_f}.c" -o "${_f}.o" || true
+done
 ZOSLIB=/home/haritha/zopen_23may/zopen/usr/local/zopen/zoslib/zoslib-v4.0.5.20260618_120743.zos
 SUP="${PORT_DIR}/lop-support"
 $CLANG/clang++ -mzos-target=zosv2r5 -march=z13 -fzos-le-char-mode=ascii \
