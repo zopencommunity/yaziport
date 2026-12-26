@@ -120,10 +120,42 @@ STEP3_OK (spawn_blocking)       STEP4_OK process=PROC_OK (SIGCHLD reap!)  exit=0
   eprintln instrumentation (remove before yazi final or leave, it's
   env-gated).
 
+## 🎉 YAZI 25.12.29 RUNS ON z/OS (2026-12-26)
+
+Linked (164MB, zero unresolved symbols) and executed:
+```
+$ ./yazi --version
+Yazi 25.12.29 (VERGEN_IDEMPOTENT_OUTPUT 2026-12-26)
+$ ./yazi --help     # full clap help output, exit=0
+```
+
+**The full surgery stack (see git diff in ~/code/yaziport/yazi):**
+- workspace: lto/abort/strip off; tokio features trimmed (+io-std);
+  syntect regex-fancy; twox-hash pinned 2.1.2 (single getrandom 0.3);
+  vergen pinned; image avif dropped
+- SFTP: yazi-sftp crate emptied; yazi-vfs sftp provider + deadpool +
+  russh cfg-out/stubbed (no sockets on z/OS)
+- yazi-dds (IPC): Stream stubbed (connect/bind error) - single-instance
+- jemalloc removed; casefold z/OS identity impl
+- nightly gates on all 13 workspace crates
+- New overlays: crossterm event-stream (bg-thread Stream) + use-dev-tty,
+  mio-zos UnixStream::pair() NONBLOCKING (tokio signal drain), russh
+  stub, deadpool stub, signal-hook-tokio stub, uzers (libc getpw/getgr
+  impl), image/quantette/gimli gates
+- Lua 5.4.7 built NATIVELY on z/OS (liblua54.a, ascii mode) + LoP
+  headers for mlua-sys (LUA_LIB/LUA_INC/LUA_LIB_NAME=lua env)
+- Link: 2192 GOFF objects + shims (rust_alloc, _Unwind_* stubs in
+  unwind_shims.c - backtrace crate, zos/user/mlock) + liblua54.a
+
+**Next: formalize the port** (buildenv wiring, zos.patch, smoke test,
+repo/PR/release) then interactive TUI testing.
+
 ## 🔓 Open Work Items (in order)
 
 1. ~~tokio validation~~ **DONE** ✅
-2. → yazi port proper (the M3 surgery):
+2. ~~yazi compiles + links + runs~~ **DONE** ✅
+3. → formalize: zopen_generate metadata, buildenv full pipeline,
+   zos.patch from git diff, interactive TUI test, repo/PR/release
    - Pick version: HEAD is 26.9.1 (MSRV 1.100 — too new); older tags
      (v25.x, v0.4.2) declare no rust-version. Clone a v25.x tag,
      survey, decide.
