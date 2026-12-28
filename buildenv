@@ -190,6 +190,10 @@ SHIMEOF
   [ "${NOBJ}" -gt 0 ] || { printError "no objects extracted"; return 4; }
   echo "[INFO] Linking ${NOBJ} direct GOFF objects"
 
+  # liblua.a from the zopen lua dependency (LUA_HOME set by zopen-build)
+  LUA_A="${LUA_HOME}/lib/liblua.a"
+  [ -f "${LUA_A}" ] || { printError "zopen lua liblua.a not found at ${LUA_A} (is LUA_HOME set?)"; return 4; }
+
   "${ZOS_CLANGXX}" -mzos-target=zosv2r5 -march=z13 -fzos-le-char-mode=ascii \
     -o yazi objflat/*.o rust_alloc_shims.o unwind_shims.o "${LUA_A}" \
     -L"${ZOSLIB_HOME}/lib" -lzoslib \
