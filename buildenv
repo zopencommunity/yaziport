@@ -23,7 +23,7 @@ export ZOPEN_PROJECT_NAME="yazi"
 export ZOPEN_BUILD_LINE="STABLE"
 export ZOPEN_STABLE_URL="https://github.com/sxyazi/yazi.git"
 export ZOPEN_STABLE_TAG="v${YAZI_VERSION}"
-export ZOPEN_STABLE_DEPS="coreutils zoslib tar"
+export ZOPEN_STABLE_DEPS="coreutils lua zoslib tar"
 export ZOPEN_DEV_URL="https://github.com/sxyazi/yazi.git"
 export ZOPEN_DEV_DEPS="coreutils zoslib tar"
 export ZOPEN_CATEGORIES="development utilities"
@@ -189,6 +189,10 @@ SHIMEOF
   NOBJ=$(ls objflat/*.o 2>/dev/null | wc -l)
   [ "${NOBJ}" -gt 0 ] || { printError "no objects extracted"; return 4; }
   echo "[INFO] Linking ${NOBJ} direct GOFF objects"
+
+  # liblua.a from the zopen lua dependency (LUA_HOME set by zopen-build)
+  LUA_A="${LUA_HOME}/lib/liblua.a"
+  [ -f "${LUA_A}" ] || { printError "zopen lua liblua.a not found at ${LUA_A} (is LUA_HOME set?)"; return 4; }
 
   "${ZOS_CLANGXX}" -mzos-target=zosv2r5 -march=z13 -fzos-le-char-mode=ascii \
     -o yazi objflat/*.o rust_alloc_shims.o unwind_shims.o "${LUA_A}" \
