@@ -5,7 +5,8 @@ log.*/
 target/
 yazi/
 yazi-*/
-*.zos.pax.Z
+lua/lua-5.4.7/build/
+lua/*.tar*
 pip-selfcheck.json
 # site-local machine configuration (NEVER commit)
 lop-env.local

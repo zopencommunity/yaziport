@@ -108,12 +108,6 @@ zopen_init() {
 
   lop_check || return 4
 
-  # The rustix-zos overlay on the LoP machine is managed externally and is
-  # sometimes restored to upstream rustix (which cannot compile for z/OS).
-  # Re-install this port's vendored minimal stub before every build.
-  ${LOP_SSH} "${LOP_HOST}" "mkdir -p ~/rust_overlays/rustix-zos/src && rm -f ~/rust_overlays/rustix-zos/src/lib.rs && cat > ~/rust_overlays/rustix-zos/src/lib.rs && chmod 644 ~/rust_overlays/rustix-zos/src/lib.rs" < "$(dirname "${_SITE_ENV}")/rustix_stub_zos.rs" || {
-    printError "failed to install the vendored rustix stub on LoP"; return 4
-  }
 
   YZ_PORT_DIR=$(cd .. && pwd)
   echo "[INFO] Packaging yazi sources for LoP..."
@@ -182,6 +176,8 @@ SHIMEOF
   chtag -tc ISO8859-1 rust_alloc_shims.c 2>/dev/null
   "${ZOS_CLANG}" -mzos-target=zosv2r5 -march=z13 -fzos-le-char-mode=ascii \
     -c rust_alloc_shims.c -o rust_alloc_shims.o || return 4
+  "${ZOS_CLANG}" -mzos-target=zosv2r5 -march=z13 -fzos-le-char-mode=ascii \
+    -c "${ZOPEN_LOP_SUPPORT_DIR}/unwind_shims.c" -o unwind_shims.o || return 4
 
   # Link with DIRECT object files: the binder's archive symbol index
   # does not reliably resolve all symbols for large object sets.
@@ -195,7 +191,7 @@ SHIMEOF
   echo "[INFO] Linking ${NOBJ} direct GOFF objects"
 
   "${ZOS_CLANGXX}" -mzos-target=zosv2r5 -march=z13 -fzos-le-char-mode=ascii \
-    -o yazi objflat/*.o rust_alloc_shims.o "${LIBGIT2_A}" \
+    -o yazi objflat/*.o rust_alloc_shims.o unwind_shims.o "${LUA_A}" \
     -L"${ZOSLIB_HOME}/lib" -lzoslib \
     "${ZOPEN_LOP_SUPPORT_DIR}/zos_shims.o" \
     "${ZOPEN_LOP_SUPPORT_DIR}/user_shims.o" \
@@ -203,7 +199,7 @@ SHIMEOF
     printError "failed to link yazi"
     return 4
   }
-  rm -rf objflat rust_alloc_shims.c rust_alloc_shims.o
+  rm -rf objflat rust_alloc_shims.c rust_alloc_shims.o unwind_shims.o
   chmod 755 yazi
   ls -lh yazi
   return 0
@@ -230,6 +226,10 @@ export RUSTC="$RUSTC_BIN"
 # rust_overlays directory (runtime $HOME on the LoP machine)
 sed -i "s|@RUST_OVERLAYS@|${RUST_OVERLAYS:-$HOME/rust_overlays}|g" Cargo.toml */Cargo.toml 2>/dev/null || true
 export LIBGIT2_NO_VENDOR=1
+export LUA_LIB="$HOME/lua-lop/install/lib"
+export LUA_INC="$HOME/lua-lop/install/include"
+export LUA_LINK=static
+export LUA_LIB_NAME=lua
 export PKG_CONFIG_PATH="$HOME/libgit2-lop/install/lib64/pkgconfig"
 export PKG_CONFIG_ALLOW_CROSS=1
 
@@ -238,6 +238,9 @@ export PKG_CONFIG_ALLOW_CROSS=1
 
 # fresh resolution so the [patch.crates-io] overlays apply from the start
 rm -f Cargo.lock
+"$CARGO_BIN" update -p twox-hash --precise 2.1.2 2>/dev/null || true
+"$CARGO_BIN" update -p vergen-lib --precise 0.1.6 2>/dev/null || true
+"$CARGO_BIN" update -p vergen --precise 9.0.6 2>/dev/null || true
 # zeroize 1.9 uses inline asm (unsupported by the z/OS cross rustc)
 "$CARGO_BIN" update -p zeroize --precise 1.8.1 2>/dev/null || true
 # libgit2-sys must match our native z/OS libgit2 build (1.9.4)

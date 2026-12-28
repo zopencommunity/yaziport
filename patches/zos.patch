@@ -1,0 +1,2923 @@
+diff --git a/Cargo.toml b/Cargo.toml
+index e564fba..05fa83a 100644
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -7,10 +7,10 @@ default-members = [ "yazi-fm", "yazi-cli" ]
+ debug = "line-tables-only"
+ 
+ [profile.release]
+-codegen-units = 1
+-lto           = true
+-panic         = "abort"
+-strip         = true
++codegen-units = 16
++lto           = false
++panic         = "unwind"
++strip         = false
+ 
+ [profile.release-windows]
+ inherits = "release"
+@@ -50,14 +50,14 @@ percent-encoding    = "2.3.2"
+ rand                = { version = "0.9.2", default-features = false, features = [ "os_rng", "small_rng", "std" ] }
+ ratatui             = { version = "0.30.0", features = [ "serde", "unstable-rendered-line-info", "unstable-widget-ref" ] }
+ regex               = "1.12.2"
+-russh               = { version = "0.56.0", default-features = false, features = [ "ring", "rsa" ] }
++russh               = { version = "0.56.0", default-features = false }
+ scopeguard          = "1.2.0"
+ serde               = { version = "1.0.228", features = [ "derive" ] }
+ serde_json          = "1.0.148"
+-syntect             = { version = "5.3.0", default-features = false, features = [ "parsing", "plist-load", "regex-onig" ] }
++syntect             = { version = "5.3.0", default-features = false, features = [ "parsing", "plist-load", "regex-fancy" ] }
+ thiserror           = "2.0.17"
+-tokio               = { version = "1.48.0", features = [ "full" ] }
+-tokio-stream        = "0.1.17"
++tokio               = { version = "1.48.0", features = [ "rt-multi-thread", "sync", "time", "macros", "fs", "process", "io-util", "signal", "io-std" ] }
++tokio-stream        = { version = "0.1.17", default-features = false, features = ["time"] }
+ tokio-util          = "0.7.17"
+ toml                = { version = "0.9.10" }
+ tracing             = { version = "0.1.44", features = [ "max_level_debug", "release_max_level_debug" ] }
+@@ -76,3 +76,28 @@ module_inception     = "allow"
+ option_map_unit_fn   = "allow"
+ unit_arg             = "allow"
+ use_self             = "warn"
++
++
++# --- z/OS cross-compilation (zopen yaziport) ---
++# tokio runs on z/OS via the mio-zos (poll) + tokio-zos overlays.
++# russh is stubbed (no z/OS socket bindings); remote/SFTP browsing is off.
++[patch.crates-io]
++libc = { path = "/home/Harithamma-D/rust_overlays/libc-zos" }
++mio = { path = "/home/Harithamma-D/rust_overlays/mio-zos" }
++tokio = { path = "/home/Harithamma-D/rust_overlays/tokio-zos" }
++crossterm = { path = "/home/Harithamma-D/rust_overlays/crossterm-zos" }
++ratatui-core = { path = "/home/Harithamma-D/rust_overlays/ratatui-core-zos" }
++ratatui-widgets = { path = "/home/Harithamma-D/rust_overlays/ratatui-widgets-zos" }
++tempfile = { path = "/home/Harithamma-D/rust_overlays/tempfile-zos" }
++time = { path = "/home/Harithamma-D/rust_overlays/time-zos" }
++time-macros = { path = "/home/Harithamma-D/rust_overlays/time-macros-zos" }
++plist = { path = "/home/Harithamma-D/rust_overlays/plist-zos" }
++encoding_rs = { path = "/home/Harithamma-D/rust_overlays/encoding-rs-zos" }
++getrandom = { path = "/home/Harithamma-D/rust_overlays/getrandom3-zos" }
++memmap2 = { path = "/home/Harithamma-D/rust_overlays/memmap2-zos" }
++russh = { path = "/home/Harithamma-D/rust_overlays/russh-zos" }
++signal-hook-tokio = { path = "/home/Harithamma-D/rust_overlays/signal-hook-tokio-zos" }
++uzers = { path = "/home/Harithamma-D/rust_overlays/uzers-zos" }
++image = { path = "/home/Harithamma-D/rust_overlays/image-zos" }
++quantette = { path = "/home/Harithamma-D/rust_overlays/quantette-zos" }
++gimli = { path = "/home/Harithamma-D/rust_overlays/gimli-zos" }
+diff --git a/yazi-actor/Cargo.toml b/yazi-actor/Cargo.toml
+index 7183093..a070853 100644
+--- a/yazi-actor/Cargo.toml
++++ b/yazi-actor/Cargo.toml
+@@ -12,7 +12,7 @@ repository  = "https://github.com/sxyazi/yazi"
+ workspace = true
+ 
+ [features]
+-default      = [ "vendored-lua" ]
++default      = []
+ vendored-lua = [ "mlua/vendored" ]
+ 
+ [dependencies]
+diff --git a/yazi-actor/src/lib.rs b/yazi-actor/src/lib.rs
+index 95950da..aa6bc95 100644
+--- a/yazi-actor/src/lib.rs
++++ b/yazi-actor/src/lib.rs
+@@ -1,3 +1,11 @@
++// z/OS: rustc 1.86-nightly feature gates for 2024-edition idioms
++#![feature(let_chains)]
++#![feature(if_let_guard)]
++#![feature(inline_const_pat)]
++#![feature(integer_sign_cast)]
++#![feature(inherent_str_constructors)]
++#![feature(os_str_display)]
++
+ extern crate self as yazi_actor;
+ 
+ yazi_macro::mod_pub!(cmp confirm core help input lives mgr pick spot tasks which);
+diff --git a/yazi-adapter/Cargo.toml b/yazi-adapter/Cargo.toml
+index af045c6..c3c006b 100644
+--- a/yazi-adapter/Cargo.toml
++++ b/yazi-adapter/Cargo.toml
+@@ -23,7 +23,7 @@ ansi-to-tui = { workspace = true }
+ anyhow      = { workspace = true }
+ base64      = { workspace = true }
+ crossterm   = { workspace = true }
+-image       = { version = "0.25.9", default-features = false, features = [ "avif", "bmp", "dds", "exr", "ff", "gif", "hdr", "ico", "jpeg", "png", "pnm", "qoi", "tga", "webp" ] }
++image       = { version = "0.25.9", default-features = false, features = [ "bmp", "dds", "exr", "ff", "gif", "hdr", "ico", "jpeg", "png", "pnm", "qoi", "tga", "webp" ] }
+ palette     = { version = "0.7.6", default-features = false }
+ quantette   = { version = "0.5.1", default-features = false }
+ ratatui     = { workspace = true }
+diff --git a/yazi-adapter/src/lib.rs b/yazi-adapter/src/lib.rs
+index 29d87ad..974a1c1 100644
+--- a/yazi-adapter/src/lib.rs
++++ b/yazi-adapter/src/lib.rs
+@@ -1,3 +1,11 @@
++// z/OS: rustc 1.86-nightly feature gates for 2024-edition idioms
++#![feature(let_chains)]
++#![feature(if_let_guard)]
++#![feature(inline_const_pat)]
++#![feature(integer_sign_cast)]
++#![feature(inherent_str_constructors)]
++#![feature(os_str_display)]
++
+ yazi_macro::mod_pub!(drivers);
+ 
+ yazi_macro::mod_flat!(adapter brand dimension emulator image info mux unknown);
+diff --git a/yazi-binding/Cargo.toml b/yazi-binding/Cargo.toml
+index bcb2fa1..b5ffe90 100644
+--- a/yazi-binding/Cargo.toml
++++ b/yazi-binding/Cargo.toml
+@@ -12,7 +12,7 @@ repository  = "https://github.com/sxyazi/yazi"
+ workspace = true
+ 
+ [features]
+-default      = [ "vendored-lua" ]
++default      = []
+ vendored-lua = [ "mlua/vendored" ]
+ 
+ [dependencies]
+diff --git a/yazi-binding/src/lib.rs b/yazi-binding/src/lib.rs
+index e23749b..f4f7c07 100644
+--- a/yazi-binding/src/lib.rs
++++ b/yazi-binding/src/lib.rs
+@@ -1,3 +1,11 @@
++// z/OS: rustc 1.86-nightly feature gates for 2024-edition idioms
++#![feature(let_chains)]
++#![feature(if_let_guard)]
++#![feature(inline_const_pat)]
++#![feature(integer_sign_cast)]
++#![feature(inherent_str_constructors)]
++#![feature(os_str_display)]
++
+ mod macros;
+ 
+ yazi_macro::mod_pub!(elements);
+diff --git a/yazi-boot/src/lib.rs b/yazi-boot/src/lib.rs
+index 7d1260b..64ec41f 100644
+--- a/yazi-boot/src/lib.rs
++++ b/yazi-boot/src/lib.rs
+@@ -1,3 +1,11 @@
++// z/OS: rustc 1.86-nightly feature gates for 2024-edition idioms
++#![feature(let_chains)]
++#![feature(if_let_guard)]
++#![feature(inline_const_pat)]
++#![feature(integer_sign_cast)]
++#![feature(inherent_str_constructors)]
++#![feature(os_str_display)]
++
+ yazi_macro::mod_pub!(actions);
+ 
+ yazi_macro::mod_flat!(args boot);
+diff --git a/yazi-cli/src/main.rs b/yazi-cli/src/main.rs
+index a2a15be..a68f6b6 100644
+--- a/yazi-cli/src/main.rs
++++ b/yazi-cli/src/main.rs
+@@ -1,3 +1,11 @@
++// z/OS: rustc 1.86-nightly feature gates
++#![feature(let_chains)]
++#![feature(if_let_guard)]
++#![feature(inline_const_pat)]
++#![feature(integer_sign_cast)]
++#![feature(inherent_str_constructors)]
++#![feature(os_str_display)]
++
+ yazi_macro::mod_pub!(package shared);
+ 
+ yazi_macro::mod_flat!(args);
+diff --git a/yazi-config/src/lib.rs b/yazi-config/src/lib.rs
+index 7668fd2..baed9d4 100644
+--- a/yazi-config/src/lib.rs
++++ b/yazi-config/src/lib.rs
+@@ -1,3 +1,11 @@
++// z/OS: rustc 1.86-nightly feature gates for 2024-edition idioms
++#![feature(let_chains)]
++#![feature(if_let_guard)]
++#![feature(inline_const_pat)]
++#![feature(integer_sign_cast)]
++#![feature(inherent_str_constructors)]
++#![feature(os_str_display)]
++
+ yazi_macro::mod_pub!(keymap mgr open opener plugin popup preview tasks theme which vfs);
+ 
+ yazi_macro::mod_flat!(icon layout pattern platform preset priority style utils yazi);
+diff --git a/yazi-core/src/lib.rs b/yazi-core/src/lib.rs
+index b95d01c..2657b83 100644
+--- a/yazi-core/src/lib.rs
++++ b/yazi-core/src/lib.rs
+@@ -1,3 +1,11 @@
++// z/OS: rustc 1.86-nightly feature gates for 2024-edition idioms
++#![feature(let_chains)]
++#![feature(if_let_guard)]
++#![feature(inline_const_pat)]
++#![feature(integer_sign_cast)]
++#![feature(inherent_str_constructors)]
++#![feature(os_str_display)]
++
+ yazi_macro::mod_pub!(cmp confirm help input mgr notify pick spot tab tasks which);
+ 
+ yazi_macro::mod_flat!(core);
+diff --git a/yazi-dds/Cargo.toml b/yazi-dds/Cargo.toml
+index 0262ba9..f9c6773 100644
+--- a/yazi-dds/Cargo.toml
++++ b/yazi-dds/Cargo.toml
+@@ -12,7 +12,7 @@ repository  = "https://github.com/sxyazi/yazi"
+ workspace = true
+ 
+ [features]
+-default      = [ "vendored-lua" ]
++default      = []
+ vendored-lua = [ "mlua/vendored" ]
+ 
+ [dependencies]
+diff --git a/yazi-dds/src/client.rs b/yazi-dds/src/client.rs
+index 0bdccce..34b51a3 100644
+--- a/yazi-dds/src/client.rs
++++ b/yazi-dds/src/client.rs
+@@ -163,7 +163,20 @@ impl Client {
+ 	pub(super) fn able(&self, ability: &str) -> bool { self.abilities.contains(ability) }
+ 
+ 	async fn connect(server: &mut Option<JoinHandle<()>>) -> (ClientReader, ClientWriter) {
++		#[cfg(target_os = "zos")]
++		{
++			// no server possible on z/OS: return a dead (never-yielding)
++			// reader/writer pair built from a closed duplex stream
++			let _ = *server;
++			let (a, b) = tokio::io::duplex(64);
++			drop(b);
++			let (ra, wa) = tokio::io::split(a);
++			use tokio::io::AsyncBufReadExt as _;
++			return (tokio::io::BufReader::new(ra).lines(), wa);
++		}
++		#[cfg(not(target_os = "zos"))]
+ 		let mut first = true;
++		#[cfg(not(target_os = "zos"))]
+ 		loop {
+ 			if let Ok(conn) = Stream::connect().await {
+ 				Pubsub::pub_inner_hi();
+diff --git a/yazi-dds/src/lib.rs b/yazi-dds/src/lib.rs
+index 652bf3c..2e7bd30 100644
+--- a/yazi-dds/src/lib.rs
++++ b/yazi-dds/src/lib.rs
+@@ -1,3 +1,11 @@
++// z/OS: rustc 1.86-nightly feature gates for 2024-edition idioms
++#![feature(let_chains)]
++#![feature(if_let_guard)]
++#![feature(inline_const_pat)]
++#![feature(integer_sign_cast)]
++#![feature(inherent_str_constructors)]
++#![feature(os_str_display)]
++
+ mod macros;
+ 
+ yazi_macro::mod_pub!(ember spark);
+diff --git a/yazi-dds/src/server.rs b/yazi-dds/src/server.rs
+index 2abd461..7c6ef31 100644
+--- a/yazi-dds/src/server.rs
++++ b/yazi-dds/src/server.rs
+@@ -17,6 +17,11 @@ impl Server {
+ 	pub(super) async fn make() -> Result<JoinHandle<()>> {
+ 		CLIENTS.write().clear();
+ 		let listener = Stream::bind().await?;
++		#[cfg(target_os = "zos")]
++		{
++			return Err(anyhow::anyhow!("yazi-dds server is not available on z/OS"));
++		}
++		#[cfg(not(target_os = "zos"))]
+ 
+ 		Ok(tokio::spawn(async move {
+ 			while let Ok((stream, _)) = listener.accept().await {
+diff --git a/yazi-dds/src/stream.rs b/yazi-dds/src/stream.rs
+index e4b5b6e..3722fe5 100644
+--- a/yazi-dds/src/stream.rs
++++ b/yazi-dds/src/stream.rs
+@@ -1,61 +1,20 @@
++// z/OS: tokio::net is unavailable (no socket bindings in libc-zos).
++// The DDS pub/sub (inter-process communication between yazi instances)
++// is disabled; yazi runs fully as a single instance.
+ use tokio::io::{BufReader, Lines, ReadHalf, WriteHalf};
+ 
+ pub(super) struct Stream;
+ 
+-use tokio::io::AsyncBufReadExt;
+-
+-#[cfg(unix)]
+-pub(super) type ClientReader = Lines<BufReader<ReadHalf<tokio::net::UnixStream>>>;
+-#[cfg(not(unix))]
+-pub(super) type ClientReader = Lines<BufReader<ReadHalf<tokio::net::TcpStream>>>;
+-
+-#[cfg(unix)]
+-pub(super) type ClientWriter = WriteHalf<tokio::net::UnixStream>;
+-#[cfg(not(unix))]
+-pub(super) type ClientWriter = WriteHalf<tokio::net::TcpStream>;
+-
+-#[cfg(unix)]
+-pub(super) type ServerListener = tokio::net::UnixListener;
+-#[cfg(not(unix))]
+-pub(super) type ServerListener = tokio::net::TcpListener;
++pub(super) type ClientReader = Lines<BufReader<ReadHalf<tokio::io::DuplexStream>>>;
++pub(super) type ClientWriter = WriteHalf<tokio::io::DuplexStream>;
++pub(super) type ServerListener = ();
+ 
+ impl Stream {
+-	#[cfg(unix)]
+-	pub(super) async fn connect() -> std::io::Result<(ClientReader, ClientWriter)> {
+-		let stream = tokio::net::UnixStream::connect(Self::socket_file()).await?;
+-		let (reader, writer) = tokio::io::split(stream);
+-		Ok((BufReader::new(reader).lines(), writer))
+-	}
+-
+-	#[cfg(not(unix))]
+ 	pub(super) async fn connect() -> std::io::Result<(ClientReader, ClientWriter)> {
+-		let stream = tokio::net::TcpStream::connect("127.0.0.1:33581").await?;
+-		let (reader, writer) = tokio::io::split(stream);
+-		Ok((BufReader::new(reader).lines(), writer))
++		Err(std::io::Error::new(std::io::ErrorKind::Unsupported, "yazi-dds is not available on z/OS"))
+ 	}
+ 
+-	#[cfg(unix)]
+ 	pub(super) async fn bind() -> std::io::Result<ServerListener> {
+-		use yazi_fs::provider::Provider;
+-
+-		let p = Self::socket_file();
+-
+-		yazi_fs::provider::local::Local::regular(&p).remove_file().await.ok();
+-		tokio::net::UnixListener::bind(p)
+-	}
+-
+-	#[cfg(not(unix))]
+-	pub(super) async fn bind() -> std::io::Result<ServerListener> {
+-		tokio::net::TcpListener::bind("127.0.0.1:33581").await
+-	}
+-
+-	#[cfg(unix)]
+-	fn socket_file() -> std::path::PathBuf {
+-		use std::env::temp_dir;
+-
+-		use uzers::Users;
+-		use yazi_shared::USERS_CACHE;
+-
+-		temp_dir().join(format!(".yazi_dds-{}.sock", USERS_CACHE.get_current_uid()))
++		Err(std::io::Error::new(std::io::ErrorKind::Unsupported, "yazi-dds is not available on z/OS"))
+ 	}
+ }
+diff --git a/yazi-fm/Cargo.toml b/yazi-fm/Cargo.toml
+index bfa2f30..7b42e29 100644
+--- a/yazi-fm/Cargo.toml
++++ b/yazi-fm/Cargo.toml
+@@ -22,7 +22,7 @@ inherits = "release"
+ panic    = "unwind"
+ 
+ [features]
+-default      = [ "vendored-lua" ]
++default      = []
+ vendored-lua = [ "mlua/vendored" ]
+ 
+ [dependencies]
+@@ -70,7 +70,8 @@ signal-hook-tokio = { version = "0.3.1", features = [ "futures-v0_3" ] }
+ crossterm = { workspace = true, features = [ "use-dev-tty", "libc" ] }
+ 
+ [target.'cfg(all(not(target_os = "macos"), not(target_os = "windows")))'.dependencies]
+-tikv-jemallocator = "0.6.1"
++# z/OS: jemalloc (C) unavailable; system allocator
++# tikv-jemallocator = "0.6.1"
+ 
+ [[bin]]
+ name = "yazi"
+diff --git a/yazi-fm/src/main.rs b/yazi-fm/src/main.rs
+index 6f7f015..84b0fd1 100644
+--- a/yazi-fm/src/main.rs
++++ b/yazi-fm/src/main.rs
+@@ -1,6 +1,12 @@
+-#[cfg(all(not(target_os = "macos"), not(target_os = "windows")))]
+-#[global_allocator]
+-static GLOBAL: tikv_jemallocator::Jemalloc = tikv_jemallocator::Jemalloc;
++// z/OS: rustc 1.86-nightly feature gates
++#![feature(let_chains)]
++#![feature(if_let_guard)]
++#![feature(inline_const_pat)]
++#![feature(integer_sign_cast)]
++#![feature(inherent_str_constructors)]
++#![feature(os_str_display)]
++
++// z/OS: jemalloc (C) unavailable; system allocator
+ 
+ yazi_macro::mod_pub!(app cmp confirm help input mgr notify pick spot tasks which);
+ 
+diff --git a/yazi-fs/src/lib.rs b/yazi-fs/src/lib.rs
+index 36d5962..9003d76 100644
+--- a/yazi-fs/src/lib.rs
++++ b/yazi-fs/src/lib.rs
+@@ -1,3 +1,12 @@
++// z/OS: rustc 1.86-nightly feature gates for 2024-edition idioms
++#![feature(let_chains)]
++#![feature(if_let_guard)]
++#![feature(inline_const_pat)]
++#![feature(integer_sign_cast)]
++#![feature(inherent_str_constructors)]
++#![feature(os_str_display)]
++#![feature(io_error_more)]
++
+ yazi_macro::mod_pub!(cha error mounts path provider);
+ 
+ yazi_macro::mod_flat!(cwd file files filter fns hash op scheme sorter sorting splatter stage url xdg);
+diff --git a/yazi-fs/src/provider/local/casefold.rs b/yazi-fs/src/provider/local/casefold.rs
+index 7684b60..291c6dc 100644
+--- a/yazi-fs/src/provider/local/casefold.rs
++++ b/yazi-fs/src/provider/local/casefold.rs
+@@ -15,7 +15,8 @@ pub(super) async fn casefold(path: impl AsRef<Path>) -> io::Result<PathBuf> {
+ 	target_os = "netbsd",
+ 	target_os = "openbsd",
+ 	target_os = "freebsd",
+-	target_os = "windows"
++	target_os = "windows",
++	target_os = "zos"
+ ))]
+ fn casefold_impl(path: PathBuf) -> io::Result<PathBuf> {
+ 	let mut it = path.components();
+@@ -178,3 +179,10 @@ fn final_path(path: &Path) -> io::Result<PathBuf> {
+ 			.left_or_err(|| io::Error::new(io::ErrorKind::InvalidData, "path too long")),
+ 	}
+ }
++
++
++#[cfg(target_os = "zos")]
++fn final_path(path: &Path) -> io::Result<PathBuf> {
++	// z/OS: no F_GETPATH; treat paths as given (case-sensitive)
++	Ok(path.to_path_buf())
++}
+diff --git a/yazi-parser/Cargo.toml b/yazi-parser/Cargo.toml
+index a3147d2..5a93012 100644
+--- a/yazi-parser/Cargo.toml
++++ b/yazi-parser/Cargo.toml
+@@ -12,7 +12,7 @@ repository  = "https://github.com/sxyazi/yazi"
+ workspace = true
+ 
+ [features]
+-default      = [ "vendored-lua" ]
++default      = []
+ vendored-lua = [ "mlua/vendored" ]
+ 
+ [dependencies]
+diff --git a/yazi-parser/src/lib.rs b/yazi-parser/src/lib.rs
+index 691c03f..b9d3603 100644
+--- a/yazi-parser/src/lib.rs
++++ b/yazi-parser/src/lib.rs
+@@ -1,3 +1,11 @@
++// z/OS: rustc 1.86-nightly feature gates for 2024-edition idioms
++#![feature(let_chains)]
++#![feature(if_let_guard)]
++#![feature(inline_const_pat)]
++#![feature(integer_sign_cast)]
++#![feature(inherent_str_constructors)]
++#![feature(os_str_display)]
++
+ yazi_macro::mod_pub!(app cmp confirm help input mgr notify pick spot tasks which);
+ 
+ yazi_macro::mod_flat!(arrow step void);
+diff --git a/yazi-plugin/Cargo.toml b/yazi-plugin/Cargo.toml
+index ef0553c..d3b0757 100644
+--- a/yazi-plugin/Cargo.toml
++++ b/yazi-plugin/Cargo.toml
+@@ -12,7 +12,7 @@ repository  = "https://github.com/sxyazi/yazi"
+ workspace = true
+ 
+ [features]
+-default      = [ "vendored-lua" ]
++default      = []
+ vendored-lua = [ "mlua/vendored" ]
+ 
+ [dependencies]
+diff --git a/yazi-plugin/src/lib.rs b/yazi-plugin/src/lib.rs
+index a07afcc..dba35dc 100644
+--- a/yazi-plugin/src/lib.rs
++++ b/yazi-plugin/src/lib.rs
+@@ -1,3 +1,11 @@
++// z/OS: rustc 1.86-nightly feature gates for 2024-edition idioms
++#![feature(let_chains)]
++#![feature(if_let_guard)]
++#![feature(inline_const_pat)]
++#![feature(integer_sign_cast)]
++#![feature(inherent_str_constructors)]
++#![feature(os_str_display)]
++
+ yazi_macro::mod_pub!(bindings elements external fs isolate loader process pubsub runtime theme utils);
+ 
+ yazi_macro::mod_flat!(lua);
+diff --git a/yazi-proxy/src/lib.rs b/yazi-proxy/src/lib.rs
+index 50f0d75..95beaad 100644
+--- a/yazi-proxy/src/lib.rs
++++ b/yazi-proxy/src/lib.rs
+@@ -1,3 +1,11 @@
++// z/OS: rustc 1.86-nightly feature gates for 2024-edition idioms
++#![feature(let_chains)]
++#![feature(if_let_guard)]
++#![feature(inline_const_pat)]
++#![feature(integer_sign_cast)]
++#![feature(inherent_str_constructors)]
++#![feature(os_str_display)]
++
+ mod macros;
+ 
+ yazi_macro::mod_flat!(app cmp confirm input mgr pick semaphore tasks which);
+diff --git a/yazi-scheduler/src/lib.rs b/yazi-scheduler/src/lib.rs
+index 268f6a1..9501e8f 100644
+--- a/yazi-scheduler/src/lib.rs
++++ b/yazi-scheduler/src/lib.rs
+@@ -1,3 +1,11 @@
++// z/OS: rustc 1.86-nightly feature gates for 2024-edition idioms
++#![feature(let_chains)]
++#![feature(if_let_guard)]
++#![feature(inline_const_pat)]
++#![feature(integer_sign_cast)]
++#![feature(inherent_str_constructors)]
++#![feature(os_str_display)]
++
+ mod macros;
+ 
+ yazi_macro::mod_pub!(file hook plugin prework process);
+diff --git a/yazi-sftp/src/de.rs b/yazi-sftp/src/de.rs
+index 4e73ec0..df65fb1 100644
+--- a/yazi-sftp/src/de.rs
++++ b/yazi-sftp/src/de.rs
+@@ -1,375 +1 @@
+-use serde::{Deserializer as _, de::{EnumAccess, MapAccess, SeqAccess, VariantAccess, value::U32Deserializer}};
+-
+-use crate::Error;
+-
+-pub(super) struct Deserializer<'a> {
+-	input: &'a [u8],
+-}
+-
+-impl<'a> Deserializer<'a> {
+-	pub(super) fn once<'de, T>(input: &'de [u8]) -> Result<T, Error>
+-	where
+-		T: serde::Deserialize<'de>,
+-	{
+-		let mut de = Deserializer { input };
+-		let t = T::deserialize(&mut de)?;
+-		if !de.input.is_empty() {
+-			return Err(Error::serde("trailing bytes"));
+-		}
+-		Ok(t)
+-	}
+-}
+-
+-impl<'de> serde::Deserializer<'de> for &mut Deserializer<'de> {
+-	type Error = Error;
+-
+-	fn deserialize_any<V>(self, visitor: V) -> Result<V::Value, Self::Error>
+-	where
+-		V: serde::de::Visitor<'de>,
+-	{
+-		let len = self.input.len();
+-		visitor.visit_seq(SeqDeserializer { de: self, remaining: len })
+-	}
+-
+-	fn deserialize_bool<V>(self, _visitor: V) -> Result<V::Value, Self::Error>
+-	where
+-		V: serde::de::Visitor<'de>,
+-	{
+-		Err(Error::serde("bool not supported"))
+-	}
+-
+-	fn deserialize_i8<V>(self, _visitor: V) -> Result<V::Value, Self::Error>
+-	where
+-		V: serde::de::Visitor<'de>,
+-	{
+-		Err(Error::serde("i8 not supported"))
+-	}
+-
+-	fn deserialize_i16<V>(self, _visitor: V) -> Result<V::Value, Self::Error>
+-	where
+-		V: serde::de::Visitor<'de>,
+-	{
+-		Err(Error::serde("i16 not supported"))
+-	}
+-
+-	fn deserialize_i32<V>(self, _visitor: V) -> Result<V::Value, Self::Error>
+-	where
+-		V: serde::de::Visitor<'de>,
+-	{
+-		Err(Error::serde("i32 not supported"))
+-	}
+-
+-	fn deserialize_i64<V>(self, _visitor: V) -> Result<V::Value, Self::Error>
+-	where
+-		V: serde::de::Visitor<'de>,
+-	{
+-		Err(Error::serde("i64 not supported"))
+-	}
+-
+-	fn deserialize_u8<V>(self, visitor: V) -> Result<V::Value, Self::Error>
+-	where
+-		V: serde::de::Visitor<'de>,
+-	{
+-		let b = *self.input.first().ok_or(Error::serde("u8 not enough"))?;
+-
+-		self.input = &self.input[1..];
+-		visitor.visit_u8(b)
+-	}
+-
+-	fn deserialize_u16<V>(self, _visitor: V) -> Result<V::Value, Self::Error>
+-	where
+-		V: serde::de::Visitor<'de>,
+-	{
+-		Err(Error::serde("u16 not supported"))
+-	}
+-
+-	fn deserialize_u32<V>(self, visitor: V) -> Result<V::Value, Self::Error>
+-	where
+-		V: serde::de::Visitor<'de>,
+-	{
+-		let b: [u8; 4] = self.input.get(..4).ok_or(Error::serde("u32 not enough"))?.try_into().unwrap();
+-
+-		self.input = &self.input[4..];
+-		visitor.visit_u32(u32::from_be_bytes(b))
+-	}
+-
+-	fn deserialize_u64<V>(self, visitor: V) -> Result<V::Value, Self::Error>
+-	where
+-		V: serde::de::Visitor<'de>,
+-	{
+-		let b: [u8; 8] = self.input.get(..8).ok_or(Error::serde("u64 not enough"))?.try_into().unwrap();
+-
+-		self.input = &self.input[8..];
+-		visitor.visit_u64(u64::from_be_bytes(b))
+-	}
+-
+-	fn deserialize_f32<V>(self, _visitor: V) -> Result<V::Value, Self::Error>
+-	where
+-		V: serde::de::Visitor<'de>,
+-	{
+-		Err(Error::serde("f32 not supported"))
+-	}
+-
+-	fn deserialize_f64<V>(self, _visitor: V) -> Result<V::Value, Self::Error>
+-	where
+-		V: serde::de::Visitor<'de>,
+-	{
+-		Err(Error::serde("f64 not supported"))
+-	}
+-
+-	fn deserialize_char<V>(self, _visitor: V) -> Result<V::Value, Self::Error>
+-	where
+-		V: serde::de::Visitor<'de>,
+-	{
+-		Err(Error::serde("char not supported"))
+-	}
+-
+-	fn deserialize_str<V>(self, visitor: V) -> Result<V::Value, Self::Error>
+-	where
+-		V: serde::de::Visitor<'de>,
+-	{
+-		let len: [u8; 4] =
+-			self.input.get(..4).ok_or(Error::serde("invalid string length"))?.try_into().unwrap();
+-		let len = u32::from_be_bytes(len) as usize;
+-
+-		self.input = &self.input[4..];
+-		let b = self.input.get(..len).ok_or(Error::serde("string not enough"))?;
+-
+-		self.input = &self.input[len..];
+-		visitor.visit_str(str::from_utf8(b).map_err(|e| Error::serde(e.to_string()))?)
+-	}
+-
+-	fn deserialize_string<V>(self, visitor: V) -> Result<V::Value, Self::Error>
+-	where
+-		V: serde::de::Visitor<'de>,
+-	{
+-		self.deserialize_str(visitor)
+-	}
+-
+-	fn deserialize_bytes<V>(self, visitor: V) -> Result<V::Value, Self::Error>
+-	where
+-		V: serde::de::Visitor<'de>,
+-	{
+-		let len: [u8; 4] =
+-			self.input.get(..4).ok_or(Error::serde("invalid bytes length"))?.try_into().unwrap();
+-		let len = u32::from_be_bytes(len) as usize;
+-		let b = self.input.get(4..4 + len).ok_or(Error::serde("bytes not enough"))?;
+-
+-		self.input = &self.input[4 + len..];
+-		visitor.visit_bytes(b)
+-	}
+-
+-	fn deserialize_byte_buf<V>(self, visitor: V) -> Result<V::Value, Self::Error>
+-	where
+-		V: serde::de::Visitor<'de>,
+-	{
+-		self.deserialize_bytes(visitor)
+-	}
+-
+-	fn deserialize_option<V>(self, _visitor: V) -> Result<V::Value, Self::Error>
+-	where
+-		V: serde::de::Visitor<'de>,
+-	{
+-		Err(Error::serde("option not supported"))
+-	}
+-
+-	fn deserialize_unit<V>(self, visitor: V) -> Result<V::Value, Self::Error>
+-	where
+-		V: serde::de::Visitor<'de>,
+-	{
+-		visitor.visit_unit()
+-	}
+-
+-	fn deserialize_unit_struct<V>(
+-		self,
+-		_name: &'static str,
+-		visitor: V,
+-	) -> Result<V::Value, Self::Error>
+-	where
+-		V: serde::de::Visitor<'de>,
+-	{
+-		visitor.visit_unit()
+-	}
+-
+-	fn deserialize_newtype_struct<V>(
+-		self,
+-		_name: &'static str,
+-		visitor: V,
+-	) -> Result<V::Value, Self::Error>
+-	where
+-		V: serde::de::Visitor<'de>,
+-	{
+-		visitor.visit_newtype_struct(self)
+-	}
+-
+-	fn deserialize_seq<V>(self, visitor: V) -> Result<V::Value, Self::Error>
+-	where
+-		V: serde::de::Visitor<'de>,
+-	{
+-		let len: [u8; 4] =
+-			self.input.get(..4).ok_or(Error::serde("invalid seq length"))?.try_into().unwrap();
+-
+-		self.input = &self.input[4..];
+-		visitor.visit_seq(SeqDeserializer { de: self, remaining: u32::from_be_bytes(len) as _ })
+-	}
+-
+-	fn deserialize_tuple<V>(self, len: usize, visitor: V) -> Result<V::Value, Self::Error>
+-	where
+-		V: serde::de::Visitor<'de>,
+-	{
+-		visitor.visit_seq(SeqDeserializer { de: self, remaining: len })
+-	}
+-
+-	fn deserialize_tuple_struct<V>(
+-		self,
+-		_name: &'static str,
+-		len: usize,
+-		visitor: V,
+-	) -> Result<V::Value, Self::Error>
+-	where
+-		V: serde::de::Visitor<'de>,
+-	{
+-		self.deserialize_tuple(len, visitor)
+-	}
+-
+-	fn deserialize_map<V>(self, visitor: V) -> Result<V::Value, Self::Error>
+-	where
+-		V: serde::de::Visitor<'de>,
+-	{
+-		visitor.visit_map(MapDeserializer { de: self })
+-	}
+-
+-	fn deserialize_struct<V>(
+-		self,
+-		_name: &'static str,
+-		fields: &'static [&'static str],
+-		visitor: V,
+-	) -> Result<V::Value, Self::Error>
+-	where
+-		V: serde::de::Visitor<'de>,
+-	{
+-		self.deserialize_tuple(fields.len(), visitor)
+-	}
+-
+-	fn deserialize_enum<V>(
+-		self,
+-		_name: &'static str,
+-		_variants: &'static [&'static str],
+-		visitor: V,
+-	) -> Result<V::Value, Self::Error>
+-	where
+-		V: serde::de::Visitor<'de>,
+-	{
+-		visitor.visit_enum(self)
+-	}
+-
+-	fn deserialize_identifier<V>(self, _visitor: V) -> Result<V::Value, Self::Error>
+-	where
+-		V: serde::de::Visitor<'de>,
+-	{
+-		Err(Error::serde("identifier not supported"))
+-	}
+-
+-	fn deserialize_ignored_any<V>(self, _visitor: V) -> Result<V::Value, Self::Error>
+-	where
+-		V: serde::de::Visitor<'de>,
+-	{
+-		Err(Error::serde("ignored any not supported"))
+-	}
+-
+-	fn is_human_readable(&self) -> bool { false }
+-}
+-
+-struct SeqDeserializer<'a, 'de: 'a> {
+-	de:        &'a mut Deserializer<'de>,
+-	remaining: usize,
+-}
+-
+-impl<'de> SeqAccess<'de> for SeqDeserializer<'_, 'de> {
+-	type Error = Error;
+-
+-	fn next_element_seed<T>(&mut self, seed: T) -> Result<Option<T::Value>, Self::Error>
+-	where
+-		T: serde::de::DeserializeSeed<'de>,
+-	{
+-		if self.remaining == 0 {
+-			Ok(None)
+-		} else {
+-			self.remaining -= 1;
+-			seed.deserialize(&mut *self.de).map(Some)
+-		}
+-	}
+-
+-	fn size_hint(&self) -> Option<usize> { Some(self.remaining) }
+-}
+-
+-struct MapDeserializer<'a, 'de: 'a> {
+-	de: &'a mut Deserializer<'de>,
+-}
+-
+-impl<'de> MapAccess<'de> for MapDeserializer<'_, 'de> {
+-	type Error = Error;
+-
+-	fn next_key_seed<K>(&mut self, seed: K) -> Result<Option<K::Value>, Self::Error>
+-	where
+-		K: serde::de::DeserializeSeed<'de>,
+-	{
+-		if self.de.input.is_empty() { Ok(None) } else { seed.deserialize(&mut *self.de).map(Some) }
+-	}
+-
+-	fn next_value_seed<V>(&mut self, seed: V) -> Result<V::Value, Self::Error>
+-	where
+-		V: serde::de::DeserializeSeed<'de>,
+-	{
+-		seed.deserialize(&mut *self.de)
+-	}
+-}
+-
+-impl<'de> VariantAccess<'de> for &mut Deserializer<'de> {
+-	type Error = Error;
+-
+-	fn unit_variant(self) -> Result<(), Self::Error> { Ok(()) }
+-
+-	fn newtype_variant_seed<T>(self, seed: T) -> Result<T::Value, Self::Error>
+-	where
+-		T: serde::de::DeserializeSeed<'de>,
+-	{
+-		seed.deserialize(self)
+-	}
+-
+-	fn tuple_variant<V>(self, len: usize, visitor: V) -> Result<V::Value, Self::Error>
+-	where
+-		V: serde::de::Visitor<'de>,
+-	{
+-		use serde::Deserializer;
+-		self.deserialize_tuple(len, visitor)
+-	}
+-
+-	fn struct_variant<V>(
+-		self,
+-		fields: &'static [&'static str],
+-		visitor: V,
+-	) -> Result<V::Value, Self::Error>
+-	where
+-		V: serde::de::Visitor<'de>,
+-	{
+-		self.deserialize_tuple(fields.len(), visitor)
+-	}
+-}
+-
+-impl<'de> EnumAccess<'de> for &mut Deserializer<'de> {
+-	type Error = Error;
+-	type Variant = Self;
+-
+-	fn variant_seed<V>(self, seed: V) -> Result<(V::Value, Self::Variant), Self::Error>
+-	where
+-		V: serde::de::DeserializeSeed<'de>,
+-	{
+-		let b: [u8; 4] =
+-			self.input.get(..4).ok_or(Error::serde("enum not enough"))?.try_into().unwrap();
+-		self.input = &self.input[4..];
+-
+-		let de = U32Deserializer::<Self::Error>::new(u32::from_be_bytes(b));
+-		Ok((seed.deserialize(de)?, self))
+-	}
+-}
++// z/OS stub
+diff --git a/yazi-sftp/src/error.rs b/yazi-sftp/src/error.rs
+index 0fe10a8..df65fb1 100644
+--- a/yazi-sftp/src/error.rs
++++ b/yazi-sftp/src/error.rs
+@@ -1,80 +1 @@
+-use std::borrow::Cow;
+-
+-use crate::responses;
+-
+-#[derive(Debug)]
+-pub enum Error {
+-	IO(std::io::Error),
+-	Serde(Cow<'static, str>),
+-	Status(responses::Status),
+-	Packet(&'static str),
+-	Timeout,
+-	Unsupported,
+-	Custom(Cow<'static, str>),
+-}
+-
+-impl Error {
+-	pub(super) fn serde(s: impl Into<Cow<'static, str>>) -> Self { Self::Serde(s.into()) }
+-
+-	pub(super) fn custom(s: impl Into<Cow<'static, str>>) -> Self { Self::Custom(s.into()) }
+-}
+-
+-impl serde::ser::Error for Error {
+-	fn custom<T: std::fmt::Display>(msg: T) -> Self { Self::serde(msg.to_string()) }
+-}
+-
+-impl serde::de::Error for Error {
+-	fn custom<T: std::fmt::Display>(msg: T) -> Self { Self::serde(msg.to_string()) }
+-}
+-
+-impl From<Error> for std::io::Error {
+-	fn from(err: Error) -> Self {
+-		match err {
+-			Error::IO(e) => e,
+-			Error::Serde(e) => Self::new(std::io::ErrorKind::InvalidData, e),
+-			Error::Status(status) => match status.code {
+-				responses::StatusCode::Ok => Self::other("unexpected OK"),
+-				responses::StatusCode::Eof => Self::from(std::io::ErrorKind::UnexpectedEof),
+-				responses::StatusCode::NoSuchFile => Self::from(std::io::ErrorKind::NotFound),
+-				responses::StatusCode::PermissionDenied => Self::from(std::io::ErrorKind::PermissionDenied),
+-				responses::StatusCode::Failure => Self::from(std::io::ErrorKind::Other),
+-				responses::StatusCode::BadMessage => Self::from(std::io::ErrorKind::InvalidData),
+-				responses::StatusCode::NoConnection => Self::from(std::io::ErrorKind::NotConnected),
+-				responses::StatusCode::ConnectionLost => Self::from(std::io::ErrorKind::ConnectionReset),
+-				responses::StatusCode::OpUnsupported => Self::from(std::io::ErrorKind::Unsupported),
+-			},
+-			Error::Packet(e) => Self::new(std::io::ErrorKind::InvalidData, e),
+-			Error::Timeout => Self::from(std::io::ErrorKind::TimedOut),
+-			Error::Unsupported => Self::from(std::io::ErrorKind::Unsupported),
+-			Error::Custom(_) => Self::other(err),
+-		}
+-	}
+-}
+-
+-impl<T> From<tokio::sync::mpsc::error::SendError<T>> for Error {
+-	fn from(_: tokio::sync::mpsc::error::SendError<T>) -> Self { Self::custom("channel closed") }
+-}
+-
+-impl From<tokio::sync::oneshot::error::RecvError> for Error {
+-	fn from(_: tokio::sync::oneshot::error::RecvError) -> Self { Self::custom("channel closed") }
+-}
+-
+-impl From<tokio::time::error::Elapsed> for Error {
+-	fn from(_: tokio::time::error::Elapsed) -> Self { Self::Timeout }
+-}
+-
+-impl std::error::Error for Error {}
+-
+-impl std::fmt::Display for Error {
+-	fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+-		match self {
+-			Self::IO(e) => write!(f, "IO error: {e}"),
+-			Self::Serde(s) => write!(f, "Serde error: {s}"),
+-			Self::Status(s) => write!(f, "Status error: {s:?}"),
+-			Self::Packet(s) => write!(f, "Unexpected packet: {s}"),
+-			Self::Timeout => write!(f, "Operation timed out"),
+-			Self::Unsupported => write!(f, "Operation not supported"),
+-			Self::Custom(s) => write!(f, "{s}"),
+-		}
+-	}
+-}
++// z/OS stub
+diff --git a/yazi-sftp/src/fs/dir_entry.rs b/yazi-sftp/src/fs/dir_entry.rs
+index 66ea6a0..df65fb1 100644
+--- a/yazi-sftp/src/fs/dir_entry.rs
++++ b/yazi-sftp/src/fs/dir_entry.rs
+@@ -1,33 +1 @@
+-use std::sync::Arc;
+-
+-use typed_path::UnixPathBuf;
+-
+-use crate::fs::Attrs;
+-
+-pub struct DirEntry {
+-	pub(super) dir:       Arc<typed_path::UnixPathBuf>,
+-	pub(super) name:      Vec<u8>,
+-	pub(super) long_name: Vec<u8>,
+-	pub(super) attrs:     Attrs,
+-}
+-
+-impl DirEntry {
+-	#[must_use]
+-	pub fn path(&self) -> UnixPathBuf { self.dir.join(&self.name) }
+-
+-	pub fn name(&self) -> &[u8] { &self.name }
+-
+-	pub fn long_name(&self) -> &[u8] { &self.long_name }
+-
+-	pub fn attrs(&self) -> &Attrs { &self.attrs }
+-
+-	pub fn nlink(&self) -> Option<u64> { str::from_utf8(self.long_name_field(1)?).ok()?.parse().ok() }
+-
+-	pub fn user(&self) -> Option<&[u8]> { self.long_name_field(2) }
+-
+-	pub fn group(&self) -> Option<&[u8]> { self.long_name_field(3) }
+-
+-	fn long_name_field(&self, n: usize) -> Option<&[u8]> {
+-		self.long_name.split(|b| b.is_ascii_whitespace()).filter(|s| !s.is_empty()).nth(n)
+-	}
+-}
++// z/OS stub
+diff --git a/yazi-sftp/src/fs/mod.rs b/yazi-sftp/src/fs/mod.rs
+index 2b7e65e..df65fb1 100644
+--- a/yazi-sftp/src/fs/mod.rs
++++ b/yazi-sftp/src/fs/mod.rs
+@@ -1,11 +1 @@
+-mod attrs;
+-mod dir_entry;
+-mod file;
+-mod flags;
+-mod read_dir;
+-
+-pub use attrs::*;
+-pub use dir_entry::*;
+-pub use file::*;
+-pub use flags::*;
+-pub use read_dir::*;
++// z/OS stub
+diff --git a/yazi-sftp/src/fs/read_dir.rs b/yazi-sftp/src/fs/read_dir.rs
+index 4215592..df65fb1 100644
+--- a/yazi-sftp/src/fs/read_dir.rs
++++ b/yazi-sftp/src/fs/read_dir.rs
+@@ -1,73 +1 @@
+-use std::{mem, sync::Arc, time::Duration};
+-
+-use crate::{Error, Operator, Session, SftpPath, fs::DirEntry, requests, responses};
+-
+-pub struct ReadDir {
+-	session: Arc<Session>,
+-	dir:     Arc<typed_path::UnixPathBuf>,
+-	handle:  String,
+-
+-	name:   responses::Name<'static>,
+-	cursor: usize,
+-	done:   bool,
+-}
+-
+-impl Drop for ReadDir {
+-	fn drop(&mut self) { Operator::from(&self.session).close(&self.handle).ok(); }
+-}
+-
+-impl ReadDir {
+-	pub(crate) fn new(session: &Arc<Session>, dir: SftpPath, handle: String) -> Self {
+-		Self {
+-			session: session.clone(),
+-			dir: Arc::new(dir.into_owned()),
+-			handle,
+-
+-			name: Default::default(),
+-			cursor: 0,
+-			done: false,
+-		}
+-	}
+-
+-	pub async fn next(&mut self) -> Result<Option<DirEntry>, Error> {
+-		loop {
+-			self.fetch().await?;
+-			let Some(item) = self.name.items.get_mut(self.cursor).map(mem::take) else {
+-				return Ok(None);
+-			};
+-
+-			self.cursor += 1;
+-			if &*item.name != b"." && &*item.name != b".." {
+-				return Ok(Some(DirEntry {
+-					dir:       self.dir.clone(),
+-					name:      item.name.into_owned(),
+-					long_name: item.long_name.into_owned(),
+-					attrs:     item.attrs,
+-				}));
+-			}
+-		}
+-	}
+-
+-	async fn fetch(&mut self) -> Result<(), Error> {
+-		if self.cursor < self.name.items.len() || self.done {
+-			return Ok(());
+-		}
+-
+-		let result = self
+-			.session
+-			.send_with_timeout(requests::ReadDir::new(&self.handle), Duration::from_mins(45))
+-			.await;
+-
+-		self.name = match result {
+-			Ok(resp) => resp,
+-			Err(Error::Status(status)) if status.is_eof() => {
+-				self.done = true;
+-				return Ok(());
+-			}
+-			Err(e) => return Err(e),
+-		};
+-
+-		self.cursor = 0;
+-		Ok(())
+-	}
+-}
++// z/OS stub
+diff --git a/yazi-sftp/src/id.rs b/yazi-sftp/src/id.rs
+index a3eb8cd..df65fb1 100644
+--- a/yazi-sftp/src/id.rs
++++ b/yazi-sftp/src/id.rs
+@@ -1,18 +1 @@
+-use std::sync::atomic::{AtomicU32, Ordering};
+-
+-pub(super) struct Id(AtomicU32);
+-
+-impl Default for Id {
+-	fn default() -> Self { Self(AtomicU32::new(1)) }
+-}
+-
+-impl Id {
+-	pub(super) fn next(&self) -> u32 {
+-		loop {
+-			let old = self.0.fetch_add(1, Ordering::Relaxed);
+-			if old != 0 {
+-				return old;
+-			}
+-		}
+-	}
+-}
++// z/OS stub
+diff --git a/yazi-sftp/src/lib.rs b/yazi-sftp/src/lib.rs
+index ea980de..89f62bf 100644
+--- a/yazi-sftp/src/lib.rs
++++ b/yazi-sftp/src/lib.rs
+@@ -1,24 +1,3 @@
+-pub mod fs;
+-pub mod requests;
+-pub mod responses;
+-
+-mod de;
+-mod error;
+-mod id;
+-mod macros;
+-mod operator;
+-mod packet;
+-mod path;
+-mod receiver;
+-mod ser;
+-mod session;
+-
+-pub(crate) use de::*;
+-pub use error::*;
+-pub(crate) use id::*;
+-pub use operator::*;
+-pub use packet::*;
+-pub use path::*;
+-pub use receiver::*;
+-pub(crate) use ser::*;
+-pub use session::*;
++//! z/OS: the SFTP client is unavailable (SSH transport needs sockets,
++//! which z/OS Rust does not expose). This crate is an empty stub; the
++//! yazi-vfs sftp provider is cfg-ed out for z/OS targets.
+diff --git a/yazi-sftp/src/macros.rs b/yazi-sftp/src/macros.rs
+index 224a478..df65fb1 100644
+--- a/yazi-sftp/src/macros.rs
++++ b/yazi-sftp/src/macros.rs
+@@ -1,30 +1 @@
+-#[macro_export]
+-macro_rules! impl_from_packet {
+-	($($variant:ident($type:ty)),* $(,)?) => {
+-		$(
+-			impl<'a> From<$type> for $crate::Packet<'a> {
+-				fn from(value: $type) -> Self {
+-					Self::$variant(value)
+-				}
+-			}
+-		)*
+-	};
+-}
+-
+-#[macro_export]
+-macro_rules! impl_try_from_packet {
+-	($($variant:ident($type:ty)),* $(,)?) => {
+-		$(
+-			impl<'a> TryFrom<$crate::Packet<'a>> for $type {
+-				type Error = $crate::Error;
+-
+-				fn try_from(value: $crate::Packet<'a>) -> Result<Self, Self::Error> {
+-					match value {
+-						$crate::Packet::$variant(v) => Ok(v),
+-						_ => Err($crate::Error::Packet(concat!("not a ", stringify!($variant)))),
+-					}
+-				}
+-			}
+-		)*
+-	};
+-}
++// z/OS stub
+diff --git a/yazi-sftp/src/operator.rs b/yazi-sftp/src/operator.rs
+index 143e196..df65fb1 100644
+--- a/yazi-sftp/src/operator.rs
++++ b/yazi-sftp/src/operator.rs
+@@ -1,208 +1 @@
+-use std::{ops::Deref, sync::Arc};
+-
+-use russh::{ChannelStream, client::Msg};
+-use typed_path::UnixPathBuf;
+-
+-use crate::{AsSftpPath, Error, Receiver, Session, SftpPath, fs::{Attrs, File, Flags, ReadDir}, requests, responses};
+-
+-pub struct Operator(Arc<Session>);
+-
+-impl Deref for Operator {
+-	type Target = Arc<Session>;
+-
+-	fn deref(&self) -> &Self::Target { &self.0 }
+-}
+-
+-impl From<&Arc<Session>> for Operator {
+-	fn from(session: &Arc<Session>) -> Self { Self(session.clone()) }
+-}
+-
+-impl Operator {
+-	pub fn make(stream: ChannelStream<Msg>) -> Self { Self(Session::make(stream)) }
+-
+-	pub async fn init(&mut self) -> Result<(), Error> {
+-		let version: responses::Version = self.send(requests::Init::default()).await?;
+-		*self.extensions.lock() = version.extensions;
+-		Ok(())
+-	}
+-
+-	pub async fn open<'a, P>(&self, path: P, flags: Flags, attrs: &'a Attrs) -> Result<File, Error>
+-	where
+-		P: AsSftpPath<'a>,
+-	{
+-		let handle: responses::Handle = self.send(requests::Open::new(path, flags, attrs)).await?;
+-
+-		Ok(File::new(&self.0, handle.handle))
+-	}
+-
+-	pub fn close(&self, handle: &str) -> Result<Receiver, Error> {
+-		self.send_sync(requests::Close::new(handle))
+-	}
+-
+-	pub fn read(&self, handle: &str, offset: u64, len: u32) -> Result<Receiver, Error> {
+-		self.send_sync(requests::Read::new(handle, offset, len))
+-	}
+-
+-	pub fn write(&self, handle: &str, offset: u64, data: &[u8]) -> Result<Receiver, Error> {
+-		self.send_sync(requests::Write::new(handle, offset, data))
+-	}
+-
+-	pub async fn lstat<'a, P>(&self, path: P) -> Result<Attrs, Error>
+-	where
+-		P: AsSftpPath<'a>,
+-	{
+-		let attrs: responses::Attrs = self.send(requests::Lstat::new(path)).await?;
+-		Ok(attrs.attrs)
+-	}
+-
+-	pub async fn fstat(&self, handle: &str) -> Result<Attrs, Error> {
+-		let attrs: responses::Attrs = self.send(requests::Fstat::new(handle)).await?;
+-		Ok(attrs.attrs)
+-	}
+-
+-	pub async fn setstat<'a, P>(&self, path: P, attrs: Attrs) -> Result<(), Error>
+-	where
+-		P: AsSftpPath<'a>,
+-	{
+-		let status: responses::Status = self.send(requests::SetStat::new(path, attrs)).await?;
+-		status.into()
+-	}
+-
+-	pub async fn fsetstat(&self, handle: &str, attrs: &Attrs) -> Result<(), Error> {
+-		let status: responses::Status = self.send(requests::FSetStat::new(handle, attrs)).await?;
+-		status.into()
+-	}
+-
+-	pub async fn read_dir<'a, P>(&'a self, dir: P) -> Result<ReadDir, Error>
+-	where
+-		P: AsSftpPath<'a>,
+-	{
+-		let dir: SftpPath = dir.as_sftp_path();
+-		let handle: responses::Handle = self.send(requests::OpenDir::new(&dir)).await?;
+-
+-		Ok(ReadDir::new(&self.0, dir, handle.handle))
+-	}
+-
+-	pub async fn remove<'a, P>(&self, path: P) -> Result<(), Error>
+-	where
+-		P: AsSftpPath<'a>,
+-	{
+-		let status: responses::Status = self.send(requests::Remove::new(path)).await?;
+-		status.into()
+-	}
+-
+-	pub async fn mkdir<'a, P>(&self, path: P, attrs: Attrs) -> Result<(), Error>
+-	where
+-		P: AsSftpPath<'a>,
+-	{
+-		let status: responses::Status = self.send(requests::Mkdir::new(path, attrs)).await?;
+-		status.into()
+-	}
+-
+-	pub async fn rmdir<'a, P>(&self, path: P) -> Result<(), Error>
+-	where
+-		P: AsSftpPath<'a>,
+-	{
+-		let status: responses::Status = self.send(requests::Rmdir::new(path)).await?;
+-		status.into()
+-	}
+-
+-	pub async fn realpath<'a, P>(&self, path: P) -> Result<UnixPathBuf, Error>
+-	where
+-		P: AsSftpPath<'a>,
+-	{
+-		let mut name: responses::Name = self.send(requests::Realpath::new(path)).await?;
+-		if name.items.is_empty() {
+-			Err(Error::custom("realpath returned no names"))
+-		} else {
+-			Ok(name.items.swap_remove(0).name.into_owned().into())
+-		}
+-	}
+-
+-	pub async fn stat<'a, P>(&self, path: P) -> Result<Attrs, Error>
+-	where
+-		P: AsSftpPath<'a>,
+-	{
+-		let attrs: responses::Attrs = self.send(requests::Stat::new(path)).await?;
+-		Ok(attrs.attrs)
+-	}
+-
+-	pub async fn rename<'a, F, T>(&self, from: F, to: T) -> Result<(), Error>
+-	where
+-		F: AsSftpPath<'a>,
+-		T: AsSftpPath<'a>,
+-	{
+-		let status: responses::Status = self.send(requests::Rename::new(from, to)).await?;
+-		status.into()
+-	}
+-
+-	pub async fn rename_posix<'a, F, T>(&self, from: F, to: T) -> Result<(), Error>
+-	where
+-		F: AsSftpPath<'a>,
+-		T: AsSftpPath<'a>,
+-	{
+-		if self.extensions.lock().get("posix-rename@openssh.com").is_none_or(|s| s != "1") {
+-			return Err(Error::Unsupported);
+-		}
+-
+-		let data = requests::ExtendedRename::new(from, to);
+-		let status: responses::Status =
+-			self.send(requests::Extended::new("posix-rename@openssh.com", data)).await?;
+-		status.into()
+-	}
+-
+-	pub async fn readlink<'a, P>(&self, path: P) -> Result<UnixPathBuf, Error>
+-	where
+-		P: AsSftpPath<'a>,
+-	{
+-		let mut name: responses::Name = self.send(requests::Readlink::new(path)).await?;
+-		if name.items.is_empty() {
+-			Err(Error::custom("readlink returned no names"))
+-		} else {
+-			Ok(name.items.swap_remove(0).name.into_owned().into())
+-		}
+-	}
+-
+-	pub async fn symlink<'a, L, O>(&self, original: O, link: L) -> Result<(), Error>
+-	where
+-		O: AsSftpPath<'a>,
+-		L: AsSftpPath<'a>,
+-	{
+-		let status: responses::Status = self.send(requests::Symlink::new(original, link)).await?;
+-		status.into()
+-	}
+-
+-	pub fn fsync(&self, handle: &str) -> Result<Receiver, Error> {
+-		if self.extensions.lock().get("fsync@openssh.com").is_none_or(|s| s != "1") {
+-			return Err(Error::Unsupported);
+-		}
+-
+-		let data = requests::ExtendedFsync::new(handle);
+-		self.send_sync(requests::Extended::new("fsync@openssh.com", data))
+-	}
+-
+-	pub async fn hardlink<'a, O, L>(&self, original: O, link: L) -> Result<(), Error>
+-	where
+-		O: AsSftpPath<'a>,
+-		L: AsSftpPath<'a>,
+-	{
+-		if self.extensions.lock().get("hardlink@openssh.com").is_none_or(|s| s != "1") {
+-			return Err(Error::Unsupported);
+-		}
+-
+-		let data = requests::ExtendedHardlink::new(original, link);
+-		let status: responses::Status =
+-			self.send(requests::Extended::new("hardlink@openssh.com", data)).await?;
+-		status.into()
+-	}
+-
+-	pub async fn limits(&self) -> Result<responses::ExtendedLimits, Error> {
+-		if self.extensions.lock().get("limits@openssh.com").is_none_or(|s| s != "1") {
+-			return Err(Error::Unsupported);
+-		}
+-
+-		let extended: responses::Extended =
+-			self.send(requests::Extended::new("limits@openssh.com", requests::ExtendedLimits)).await?;
+-		extended.try_into()
+-	}
+-}
++// z/OS stub
+diff --git a/yazi-sftp/src/packet.rs b/yazi-sftp/src/packet.rs
+index 197b763..df65fb1 100644
+--- a/yazi-sftp/src/packet.rs
++++ b/yazi-sftp/src/packet.rs
+@@ -1,272 +1 @@
+-use serde::{Deserialize, Serialize};
+-
+-use super::de::Deserializer;
+-use crate::{Error, impl_from_packet, impl_try_from_packet, requests, responses};
+-
+-#[derive(Debug, Deserialize, Serialize)]
+-#[serde(untagged)]
+-pub enum Packet<'a> {
+-	Init(requests::Init),
+-	Open(requests::Open<'a>),
+-	Close(requests::Close<'a>),
+-	Read(requests::Read<'a>),
+-	Write(requests::Write<'a>),
+-	Lstat(requests::Lstat<'a>),
+-	Fstat(requests::Fstat<'a>),
+-	SetStat(requests::SetStat<'a>),
+-	FSetStat(requests::FSetStat<'a>),
+-	OpenDir(requests::OpenDir<'a>),
+-	ReadDir(requests::ReadDir<'a>),
+-	Remove(requests::Remove<'a>),
+-	Mkdir(requests::Mkdir<'a>),
+-	Rmdir(requests::Rmdir<'a>),
+-	Realpath(requests::Realpath<'a>),
+-	Stat(requests::Stat<'a>),
+-	Rename(requests::Rename<'a>),
+-	Readlink(requests::Readlink<'a>),
+-	Symlink(requests::Symlink<'a>),
+-	ExtendedRename(requests::Extended<'a, requests::ExtendedRename<'a>>),
+-	ExtendedFsync(requests::Extended<'a, requests::ExtendedFsync<'a>>),
+-	ExtendedHardlink(requests::Extended<'a, requests::ExtendedHardlink<'a>>),
+-	ExtendedLimits(requests::Extended<'a, requests::ExtendedLimits>),
+-
+-	// Responses
+-	Version(responses::Version),
+-	Status(responses::Status),
+-	Handle(responses::Handle),
+-	Data(responses::Data),
+-	Name(responses::Name<'a>),
+-	Attrs(responses::Attrs),
+-	ExtendedReply(responses::Extended<'a>),
+-}
+-
+-impl_from_packet! {
+-	Init(requests::Init),
+-	Open(requests::Open<'a>),
+-	Close(requests::Close<'a>),
+-	Read(requests::Read<'a>),
+-	Write(requests::Write<'a>),
+-	Lstat(requests::Lstat<'a>),
+-	Fstat(requests::Fstat<'a>),
+-	SetStat(requests::SetStat<'a>),
+-	FSetStat(requests::FSetStat<'a>),
+-	OpenDir(requests::OpenDir<'a>),
+-	ReadDir(requests::ReadDir<'a>),
+-	Remove(requests::Remove<'a>),
+-	Mkdir(requests::Mkdir<'a>),
+-	Rmdir(requests::Rmdir<'a>),
+-	Realpath(requests::Realpath<'a>),
+-	Stat(requests::Stat<'a>),
+-	Rename(requests::Rename<'a>),
+-	Readlink(requests::Readlink<'a>),
+-	Symlink(requests::Symlink<'a>),
+-	ExtendedRename(requests::Extended<'a, requests::ExtendedRename<'a>>),
+-	ExtendedFsync(requests::Extended<'a, requests::ExtendedFsync<'a>>),
+-	ExtendedHardlink(requests::Extended<'a, requests::ExtendedHardlink<'a>>),
+-	ExtendedLimits(requests::Extended<'a, requests::ExtendedLimits>),
+-
+-	// Responses
+-	Version(responses::Version),
+-	Status(responses::Status),
+-	Handle(responses::Handle),
+-	Data(responses::Data),
+-	Name(responses::Name<'a>),
+-	Attrs(responses::Attrs),
+-	ExtendedReply(responses::Extended<'a>),
+-}
+-
+-impl_try_from_packet! {
+-	Version(responses::Version),
+-	Status(responses::Status),
+-	Handle(responses::Handle),
+-	Data(responses::Data),
+-	Name(responses::Name<'a>),
+-	Attrs(responses::Attrs),
+-	ExtendedReply(responses::Extended<'a>),
+-}
+-
+-impl Packet<'_> {
+-	fn kind(&self) -> u8 {
+-		match self {
+-			Self::Init(_) => 1,
+-			Self::Open(_) => 3,
+-			Self::Close(_) => 4,
+-			Self::Read(_) => 5,
+-			Self::Write(_) => 6,
+-			Self::Lstat(_) => 7,
+-			Self::Fstat(_) => 8,
+-			Self::SetStat(_) => 9,
+-			Self::FSetStat(_) => 10,
+-			Self::OpenDir(_) => 11,
+-			Self::ReadDir(_) => 12,
+-			Self::Remove(_) => 13,
+-			Self::Mkdir(_) => 14,
+-			Self::Rmdir(_) => 15,
+-			Self::Realpath(_) => 16,
+-			Self::Stat(_) => 17,
+-			Self::Rename(_) => 18,
+-			Self::Readlink(_) => 19,
+-			Self::Symlink(_) => 20,
+-			Self::ExtendedRename(_) => 200,
+-			Self::ExtendedFsync(_) => 200,
+-			Self::ExtendedHardlink(_) => 200,
+-			Self::ExtendedLimits(_) => 200,
+-
+-			// Responses
+-			Self::Version(_) => 2,
+-			Self::Status(_) => 101,
+-			Self::Handle(_) => 102,
+-			Self::Data(_) => 103,
+-			Self::Name(_) => 104,
+-			Self::Attrs(_) => 105,
+-			Self::ExtendedReply(_) => 201,
+-		}
+-	}
+-
+-	pub fn id(&self) -> u32 {
+-		match self {
+-			Self::Init(_) => 0,
+-			Self::Open(v) => v.id,
+-			Self::Close(v) => v.id,
+-			Self::Read(v) => v.id,
+-			Self::Write(v) => v.id,
+-			Self::Lstat(v) => v.id,
+-			Self::Fstat(v) => v.id,
+-			Self::SetStat(v) => v.id,
+-			Self::FSetStat(v) => v.id,
+-			Self::OpenDir(v) => v.id,
+-			Self::ReadDir(v) => v.id,
+-			Self::Remove(v) => v.id,
+-			Self::Mkdir(v) => v.id,
+-			Self::Rmdir(v) => v.id,
+-			Self::Realpath(v) => v.id,
+-			Self::Stat(v) => v.id,
+-			Self::Rename(v) => v.id,
+-			Self::Readlink(v) => v.id,
+-			Self::Symlink(v) => v.id,
+-			Self::ExtendedRename(v) => v.id,
+-			Self::ExtendedFsync(v) => v.id,
+-			Self::ExtendedHardlink(v) => v.id,
+-			Self::ExtendedLimits(v) => v.id,
+-
+-			// Responses
+-			Self::Version(_) => 0,
+-			Self::Status(v) => v.id,
+-			Self::Handle(v) => v.id,
+-			Self::Data(v) => v.id,
+-			Self::Name(v) => v.id,
+-			Self::Attrs(v) => v.id,
+-			Self::ExtendedReply(v) => v.id,
+-		}
+-	}
+-
+-	pub fn with_id(mut self, id: u32) -> Self {
+-		match &mut self {
+-			Self::Init(_) => {}
+-			Self::Open(v) => v.id = id,
+-			Self::Close(v) => v.id = id,
+-			Self::Read(v) => v.id = id,
+-			Self::Write(v) => v.id = id,
+-			Self::Lstat(v) => v.id = id,
+-			Self::Fstat(v) => v.id = id,
+-			Self::SetStat(v) => v.id = id,
+-			Self::FSetStat(v) => v.id = id,
+-			Self::OpenDir(v) => v.id = id,
+-			Self::ReadDir(v) => v.id = id,
+-			Self::Remove(v) => v.id = id,
+-			Self::Mkdir(v) => v.id = id,
+-			Self::Rmdir(v) => v.id = id,
+-			Self::Realpath(v) => v.id = id,
+-			Self::Stat(v) => v.id = id,
+-			Self::Rename(v) => v.id = id,
+-			Self::Readlink(v) => v.id = id,
+-			Self::Symlink(v) => v.id = id,
+-			Self::ExtendedRename(v) => v.id = id,
+-			Self::ExtendedFsync(v) => v.id = id,
+-			Self::ExtendedHardlink(v) => v.id = id,
+-			Self::ExtendedLimits(v) => v.id = id,
+-
+-			// Responses
+-			Self::Version(_) => {}
+-			Self::Status(v) => v.id = id,
+-			Self::Handle(v) => v.id = id,
+-			Self::Data(v) => v.id = id,
+-			Self::Name(v) => v.id = id,
+-			Self::Attrs(v) => v.id = id,
+-			Self::ExtendedReply(v) => v.id = id,
+-		}
+-		self
+-	}
+-
+-	fn len(&self) -> usize {
+-		let type_len = 1;
+-		match self {
+-			Self::Init(v) => type_len + v.len(),
+-			Self::Open(v) => type_len + v.len(),
+-			Self::Close(v) => type_len + v.len(),
+-			Self::Read(v) => type_len + v.len(),
+-			Self::Write(v) => type_len + v.len(),
+-			Self::Lstat(v) => type_len + v.len(),
+-			Self::Fstat(v) => type_len + v.len(),
+-			Self::SetStat(v) => type_len + v.len(),
+-			Self::FSetStat(v) => type_len + v.len(),
+-			Self::OpenDir(v) => type_len + v.len(),
+-			Self::ReadDir(v) => type_len + v.len(),
+-			Self::Remove(v) => type_len + v.len(),
+-			Self::Mkdir(v) => type_len + v.len(),
+-			Self::Rmdir(v) => type_len + v.len(),
+-			Self::Realpath(v) => type_len + v.len(),
+-			Self::Stat(v) => type_len + v.len(),
+-			Self::Rename(v) => type_len + v.len(),
+-			Self::Readlink(v) => type_len + v.len(),
+-			Self::Symlink(v) => type_len + v.len(),
+-			Self::ExtendedRename(v) => type_len + v.len(),
+-			Self::ExtendedFsync(v) => type_len + v.len(),
+-			Self::ExtendedHardlink(v) => type_len + v.len(),
+-			Self::ExtendedLimits(v) => type_len + v.len(),
+-
+-			// Responses
+-			Self::Version(v) => type_len + v.len(),
+-			Self::Status(v) => type_len + v.len(),
+-			Self::Handle(v) => type_len + v.len(),
+-			Self::Data(v) => type_len + v.len(),
+-			Self::Name(v) => type_len + v.len(),
+-			Self::Attrs(v) => type_len + v.len(),
+-			Self::ExtendedReply(v) => type_len + v.len(),
+-		}
+-	}
+-}
+-
+-pub fn to_bytes<'a, T>(value: T) -> Result<Vec<u8>, Error>
+-where
+-	T: Into<Packet<'a>> + Serialize,
+-{
+-	let packet: Packet = value.into();
+-
+-	let len = u32::try_from(packet.len()).map_err(|_| Error::serde("packet too large"))?;
+-
+-	let mut output = Vec::with_capacity(4 + len as usize);
+-	output.extend_from_slice(&len.to_be_bytes());
+-	output.push(packet.kind());
+-
+-	let mut serializer = crate::Serializer { output };
+-	packet.serialize(&mut serializer)?;
+-	Ok(serializer.output)
+-}
+-
+-// TODO: use Vec<u8>
+-pub fn from_bytes(mut bytes: &[u8]) -> Result<Packet<'static>, Error> {
+-	let kind = *bytes.first().ok_or(Error::serde("empty packet"))?;
+-	bytes = &bytes[1..];
+-
+-	Ok(match kind {
+-		2 => Packet::Version(Deserializer::once(bytes)?),
+-		101 => Packet::Status(Deserializer::once(bytes)?),
+-		102 => Packet::Handle(Deserializer::once(bytes)?),
+-		103 => Packet::Data(Deserializer::once(bytes)?),
+-		104 => Packet::Name(Deserializer::once(bytes)?),
+-		105 => Packet::Attrs(Deserializer::once(bytes)?),
+-		201 => Packet::ExtendedReply(Deserializer::once(bytes)?),
+-		_ => return Err(Error::Packet("unknown packet kind")),
+-	})
+-}
++// z/OS stub
+diff --git a/yazi-sftp/src/path.rs b/yazi-sftp/src/path.rs
+index 39f20d7..df65fb1 100644
+--- a/yazi-sftp/src/path.rs
++++ b/yazi-sftp/src/path.rs
+@@ -1,83 +1 @@
+-use std::{borrow::Cow, ops::Deref};
+-
+-use serde::{Deserialize, Serialize};
+-
+-#[derive(Debug)]
+-pub enum SftpPath<'a> {
+-	Borrowed(&'a typed_path::UnixPath),
+-	Owned(typed_path::UnixPathBuf),
+-}
+-
+-impl Deref for SftpPath<'_> {
+-	type Target = typed_path::UnixPath;
+-
+-	fn deref(&self) -> &Self::Target {
+-		match self {
+-			SftpPath::Borrowed(p) => p,
+-			SftpPath::Owned(p) => p.as_path(),
+-		}
+-	}
+-}
+-
+-impl Default for SftpPath<'_> {
+-	fn default() -> Self { SftpPath::Borrowed(typed_path::UnixPath::new("")) }
+-}
+-
+-impl<'a> From<&'a Self> for SftpPath<'a> {
+-	fn from(value: &'a SftpPath) -> Self { SftpPath::Borrowed(value) }
+-}
+-
+-impl<'a> From<Cow<'a, [u8]>> for SftpPath<'a> {
+-	fn from(value: Cow<'a, [u8]>) -> Self {
+-		match value {
+-			Cow::Borrowed(b) => Self::Borrowed(typed_path::UnixPath::new(b)),
+-			Cow::Owned(b) => SftpPath::Owned(typed_path::UnixPathBuf::from(b)),
+-		}
+-	}
+-}
+-
+-impl Serialize for SftpPath<'_> {
+-	fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+-	where
+-		S: serde::Serializer,
+-	{
+-		serializer.serialize_bytes(self.as_bytes())
+-	}
+-}
+-
+-impl<'de> Deserialize<'de> for SftpPath<'_> {
+-	fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+-	where
+-		D: serde::Deserializer<'de>,
+-	{
+-		let cow = <Cow<'de, [u8]>>::deserialize(deserializer)?;
+-		Ok(Self::Owned(cow.into_owned().into()))
+-	}
+-}
+-
+-impl<'a> SftpPath<'a> {
+-	pub fn len(&self) -> usize { self.as_bytes().len() }
+-
+-	pub fn into_owned(self) -> typed_path::UnixPathBuf {
+-		match self {
+-			SftpPath::Borrowed(p) => p.to_owned(),
+-			SftpPath::Owned(p) => p,
+-		}
+-	}
+-}
+-
+-// --- Traits
+-pub trait AsSftpPath<'a> {
+-	fn as_sftp_path(self) -> SftpPath<'a>;
+-}
+-
+-impl<'a, T> AsSftpPath<'a> for &'a T
+-where
+-	T: ?Sized + AsRef<typed_path::UnixPath>,
+-{
+-	fn as_sftp_path(self) -> SftpPath<'a> { SftpPath::Borrowed(self.as_ref()) }
+-}
+-
+-impl<'a> AsSftpPath<'a> for &'a SftpPath<'a> {
+-	fn as_sftp_path(self) -> SftpPath<'a> { SftpPath::Borrowed(self) }
+-}
++// z/OS stub
+diff --git a/yazi-sftp/src/receiver.rs b/yazi-sftp/src/receiver.rs
+index c030458..df65fb1 100644
+--- a/yazi-sftp/src/receiver.rs
++++ b/yazi-sftp/src/receiver.rs
+@@ -1,47 +1 @@
+-use std::{pin::Pin, sync::Arc, task::Poll};
+-
+-use tokio::sync::oneshot;
+-
+-use crate::{Packet, Session};
+-
+-pub struct Receiver {
+-	rx:       oneshot::Receiver<Packet<'static>>,
+-	received: bool,
+-
+-	session: Arc<Session>,
+-	id:      u32,
+-}
+-
+-impl Drop for Receiver {
+-	fn drop(&mut self) {
+-		if !self.received {
+-			self.session.callback.lock().remove(&self.id);
+-		}
+-	}
+-}
+-
+-impl Receiver {
+-	pub(crate) fn new(
+-		session: &Arc<Session>,
+-		id: u32,
+-		rx: oneshot::Receiver<Packet<'static>>,
+-	) -> Self {
+-		Self { rx, received: false, session: session.clone(), id }
+-	}
+-}
+-
+-impl Future for Receiver {
+-	type Output = Result<Packet<'static>, oneshot::error::RecvError>;
+-
+-	fn poll(self: Pin<&mut Self>, cx: &mut std::task::Context<'_>) -> Poll<Self::Output> {
+-		let me = self.get_mut();
+-		match Pin::new(&mut me.rx).poll(cx) {
+-			Poll::Ready(Ok(packet)) => {
+-				me.received = true;
+-				Poll::Ready(Ok(packet))
+-			}
+-			Poll::Ready(Err(e)) => Poll::Ready(Err(e)),
+-			Poll::Pending => Poll::Pending,
+-		}
+-	}
+-}
++// z/OS stub
+diff --git a/yazi-sftp/src/requests/mod.rs b/yazi-sftp/src/requests/mod.rs
+index 326188c..df65fb1 100644
+--- a/yazi-sftp/src/requests/mod.rs
++++ b/yazi-sftp/src/requests/mod.rs
+@@ -1,39 +1 @@
+-mod close;
+-mod extended;
+-mod fstat;
+-mod init;
+-mod lstat;
+-mod mkdir;
+-mod open;
+-mod open_dir;
+-mod read;
+-mod read_dir;
+-mod readlink;
+-mod realpath;
+-mod remove;
+-mod rename;
+-mod rmdir;
+-mod set_stat;
+-mod stat;
+-mod symlink;
+-mod write;
+-
+-pub use close::*;
+-pub use extended::*;
+-pub use fstat::*;
+-pub use init::*;
+-pub use lstat::*;
+-pub use mkdir::*;
+-pub use open::*;
+-pub use open_dir::*;
+-pub use read::*;
+-pub use read_dir::*;
+-pub use readlink::*;
+-pub use realpath::*;
+-pub use remove::*;
+-pub use rename::*;
+-pub use rmdir::*;
+-pub use set_stat::*;
+-pub use stat::*;
+-pub use symlink::*;
+-pub use write::*;
++// z/OS stub
+diff --git a/yazi-sftp/src/responses/mod.rs b/yazi-sftp/src/responses/mod.rs
+index 91a107e..df65fb1 100644
+--- a/yazi-sftp/src/responses/mod.rs
++++ b/yazi-sftp/src/responses/mod.rs
+@@ -1,15 +1 @@
+-mod attrs;
+-mod data;
+-mod extended;
+-mod handle;
+-mod name;
+-mod status;
+-mod version;
+-
+-pub use attrs::*;
+-pub use data::*;
+-pub use extended::*;
+-pub use handle::*;
+-pub use name::*;
+-pub use status::*;
+-pub use version::*;
++// z/OS stub
+diff --git a/yazi-sftp/src/ser.rs b/yazi-sftp/src/ser.rs
+index c7549cc..df65fb1 100644
+--- a/yazi-sftp/src/ser.rs
++++ b/yazi-sftp/src/ser.rs
+@@ -1,286 +1 @@
+-use serde::ser::{SerializeMap, SerializeSeq, SerializeStruct, SerializeStructVariant, SerializeTuple, SerializeTupleStruct, SerializeTupleVariant};
+-
+-use crate::Error;
+-
+-pub(super) struct Serializer {
+-	pub(super) output: Vec<u8>,
+-}
+-
+-impl<'a> serde::Serializer for &'a mut Serializer {
+-	type Error = crate::Error;
+-	type Ok = ();
+-	type SerializeMap = &'a mut Serializer;
+-	type SerializeSeq = &'a mut Serializer;
+-	type SerializeStruct = &'a mut Serializer;
+-	type SerializeStructVariant = &'a mut Serializer;
+-	type SerializeTuple = &'a mut Serializer;
+-	type SerializeTupleStruct = &'a mut Serializer;
+-	type SerializeTupleVariant = &'a mut Serializer;
+-
+-	fn serialize_bool(self, _v: bool) -> Result<Self::Ok, Self::Error> {
+-		Err(Error::serde("bool not supported"))
+-	}
+-
+-	fn serialize_i8(self, _v: i8) -> Result<Self::Ok, Self::Error> {
+-		Err(Error::serde("i8 not supported"))
+-	}
+-
+-	fn serialize_i16(self, _v: i16) -> Result<Self::Ok, Self::Error> {
+-		Err(Error::serde("i16 not supported"))
+-	}
+-
+-	fn serialize_i32(self, _v: i32) -> Result<Self::Ok, Self::Error> {
+-		Err(Error::serde("i32 not supported"))
+-	}
+-
+-	fn serialize_i64(self, _v: i64) -> Result<Self::Ok, Self::Error> {
+-		Err(Error::serde("i64 not supported"))
+-	}
+-
+-	fn serialize_u8(self, v: u8) -> Result<Self::Ok, Self::Error> {
+-		self.output.push(v);
+-		Ok(())
+-	}
+-
+-	fn serialize_u16(self, _v: u16) -> Result<Self::Ok, Self::Error> {
+-		Err(Error::serde("u16 not supported"))
+-	}
+-
+-	fn serialize_u32(self, v: u32) -> Result<Self::Ok, Self::Error> {
+-		self.output.extend_from_slice(&v.to_be_bytes());
+-		Ok(())
+-	}
+-
+-	fn serialize_u64(self, v: u64) -> Result<Self::Ok, Self::Error> {
+-		self.output.extend_from_slice(&v.to_be_bytes());
+-		Ok(())
+-	}
+-
+-	fn serialize_f32(self, _v: f32) -> Result<Self::Ok, Self::Error> {
+-		Err(Error::serde("f32 not supported"))
+-	}
+-
+-	fn serialize_f64(self, _v: f64) -> Result<Self::Ok, Self::Error> {
+-		Err(Error::serde("f64 not supported"))
+-	}
+-
+-	fn serialize_char(self, _v: char) -> Result<Self::Ok, Self::Error> {
+-		Err(Error::serde("char not supported"))
+-	}
+-
+-	fn serialize_str(self, v: &str) -> Result<Self::Ok, Self::Error> {
+-		self.serialize_bytes(v.as_bytes())
+-	}
+-
+-	fn serialize_bytes(self, v: &[u8]) -> Result<Self::Ok, Self::Error> {
+-		let len = u32::try_from(v.len()).map_err(|_| Error::serde("bytes too long"))?;
+-		self.output.extend_from_slice(&len.to_be_bytes());
+-		self.output.extend_from_slice(v);
+-		Ok(())
+-	}
+-
+-	fn serialize_none(self) -> Result<Self::Ok, Self::Error> { Ok(()) }
+-
+-	fn serialize_some<T>(self, value: &T) -> Result<Self::Ok, Self::Error>
+-	where
+-		T: serde::Serialize + ?Sized,
+-	{
+-		value.serialize(self)
+-	}
+-
+-	fn serialize_unit(self) -> Result<Self::Ok, Self::Error> {
+-		Err(Error::serde("unit not supported"))
+-	}
+-
+-	fn serialize_unit_struct(self, _name: &'static str) -> Result<Self::Ok, Self::Error> { Ok(()) }
+-
+-	fn serialize_unit_variant(
+-		self,
+-		_name: &'static str,
+-		variant_index: u32,
+-		_variant: &'static str,
+-	) -> Result<Self::Ok, Self::Error> {
+-		self.serialize_u32(variant_index)
+-	}
+-
+-	fn serialize_newtype_struct<T>(
+-		self,
+-		_name: &'static str,
+-		value: &T,
+-	) -> Result<Self::Ok, Self::Error>
+-	where
+-		T: serde::Serialize + ?Sized,
+-	{
+-		value.serialize(self)
+-	}
+-
+-	fn serialize_newtype_variant<T>(
+-		self,
+-		_name: &'static str,
+-		_variant_index: u32,
+-		_variant: &'static str,
+-		value: &T,
+-	) -> Result<Self::Ok, Self::Error>
+-	where
+-		T: serde::Serialize + ?Sized,
+-	{
+-		value.serialize(self)
+-	}
+-
+-	fn serialize_seq(self, len: Option<usize>) -> Result<Self::SerializeSeq, Self::Error> {
+-		if let Some(len) = len {
+-			self.serialize_u32(len.try_into().map_err(|_| Error::serde("sequence too long"))?)?;
+-		}
+-
+-		Ok(self)
+-	}
+-
+-	fn serialize_tuple_variant(
+-		self,
+-		_name: &'static str,
+-		_variant_index: u32,
+-		_variant: &'static str,
+-		_len: usize,
+-	) -> Result<Self::SerializeTupleVariant, Self::Error> {
+-		Ok(self)
+-	}
+-
+-	fn serialize_tuple(self, _len: usize) -> Result<Self::SerializeTuple, Self::Error> { Ok(self) }
+-
+-	fn serialize_tuple_struct(
+-		self,
+-		_name: &'static str,
+-		_len: usize,
+-	) -> Result<Self::SerializeTupleStruct, Self::Error> {
+-		Ok(self)
+-	}
+-
+-	fn serialize_map(self, _len: Option<usize>) -> Result<Self::SerializeMap, Self::Error> {
+-		Ok(self)
+-	}
+-
+-	fn serialize_struct(
+-		self,
+-		_name: &'static str,
+-		_len: usize,
+-	) -> Result<Self::SerializeStruct, Self::Error> {
+-		Ok(self)
+-	}
+-
+-	fn serialize_struct_variant(
+-		self,
+-		_name: &'static str,
+-		_variant_index: u32,
+-		_variant: &'static str,
+-		_len: usize,
+-	) -> Result<Self::SerializeStructVariant, Self::Error> {
+-		Err(Error::serde("struct variant not supported"))
+-	}
+-
+-	fn is_human_readable(&self) -> bool { false }
+-}
+-
+-impl SerializeMap for &mut Serializer {
+-	type Error = Error;
+-	type Ok = ();
+-
+-	fn serialize_key<T>(&mut self, key: &T) -> Result<(), Self::Error>
+-	where
+-		T: serde::Serialize + ?Sized,
+-	{
+-		key.serialize(&mut **self)
+-	}
+-
+-	fn serialize_value<T>(&mut self, value: &T) -> Result<(), Self::Error>
+-	where
+-		T: serde::Serialize + ?Sized,
+-	{
+-		value.serialize(&mut **self)
+-	}
+-
+-	fn end(self) -> Result<Self::Ok, Self::Error> { Ok(()) }
+-}
+-
+-impl SerializeSeq for &mut Serializer {
+-	type Error = Error;
+-	type Ok = ();
+-
+-	fn serialize_element<T>(&mut self, value: &T) -> Result<(), Self::Error>
+-	where
+-		T: serde::Serialize + ?Sized,
+-	{
+-		value.serialize(&mut **self)
+-	}
+-
+-	fn end(self) -> Result<Self::Ok, Self::Error> { Ok(()) }
+-}
+-
+-impl SerializeStruct for &mut Serializer {
+-	type Error = Error;
+-	type Ok = ();
+-
+-	fn serialize_field<T>(&mut self, _key: &'static str, value: &T) -> Result<(), Self::Error>
+-	where
+-		T: serde::Serialize + ?Sized,
+-	{
+-		value.serialize(&mut **self)
+-	}
+-
+-	fn end(self) -> Result<Self::Ok, Self::Error> { Ok(()) }
+-}
+-
+-impl SerializeStructVariant for &mut Serializer {
+-	type Error = Error;
+-	type Ok = ();
+-
+-	fn serialize_field<T>(&mut self, _key: &'static str, value: &T) -> Result<(), Self::Error>
+-	where
+-		T: serde::Serialize + ?Sized,
+-	{
+-		value.serialize(&mut **self)
+-	}
+-
+-	fn end(self) -> Result<Self::Ok, Self::Error> { Ok(()) }
+-}
+-
+-impl SerializeTuple for &mut Serializer {
+-	type Error = Error;
+-	type Ok = ();
+-
+-	fn serialize_element<T>(&mut self, value: &T) -> Result<(), Self::Error>
+-	where
+-		T: serde::Serialize + ?Sized,
+-	{
+-		value.serialize(&mut **self)
+-	}
+-
+-	fn end(self) -> Result<Self::Ok, Self::Error> { Ok(()) }
+-}
+-
+-impl SerializeTupleStruct for &mut Serializer {
+-	type Error = Error;
+-	type Ok = ();
+-
+-	fn serialize_field<T>(&mut self, value: &T) -> Result<(), Self::Error>
+-	where
+-		T: serde::Serialize + ?Sized,
+-	{
+-		value.serialize(&mut **self)
+-	}
+-
+-	fn end(self) -> Result<Self::Ok, Self::Error> { Ok(()) }
+-}
+-
+-impl SerializeTupleVariant for &mut Serializer {
+-	type Error = Error;
+-	type Ok = ();
+-
+-	fn serialize_field<T>(&mut self, value: &T) -> Result<(), Self::Error>
+-	where
+-		T: serde::Serialize + ?Sized,
+-	{
+-		value.serialize(&mut **self)
+-	}
+-
+-	fn end(self) -> Result<Self::Ok, Self::Error> { Ok(()) }
+-}
++// z/OS stub
+diff --git a/yazi-sftp/src/session.rs b/yazi-sftp/src/session.rs
+index 1ad674b..df65fb1 100644
+--- a/yazi-sftp/src/session.rs
++++ b/yazi-sftp/src/session.rs
+@@ -1,134 +1 @@
+-use std::{any::TypeId, collections::HashMap, io::{self, ErrorKind}, sync::Arc, time::Duration};
+-
+-use parking_lot::Mutex;
+-use russh::{ChannelStream, client::Msg};
+-use serde::Serialize;
+-use tokio::{io::{AsyncReadExt, AsyncWriteExt, ReadHalf, WriteHalf}, select, sync::{mpsc, oneshot}};
+-
+-use crate::{Error, Id, Packet, Receiver, responses};
+-
+-pub struct Session {
+-	tx:                    mpsc::UnboundedSender<Vec<u8>>,
+-	id:                    Id,
+-	pub(super) callback:   Mutex<HashMap<u32, oneshot::Sender<Packet<'static>>>>,
+-	pub(super) extensions: Mutex<HashMap<String, String>>,
+-}
+-
+-impl Drop for Session {
+-	fn drop(&mut self) { self.tx.send(vec![]).ok(); }
+-}
+-
+-impl Session {
+-	pub(super) fn make(stream: ChannelStream<Msg>) -> Arc<Self> {
+-		let (tx, mut rx) = mpsc::unbounded_channel();
+-		let me = Arc::new(Self {
+-			tx,
+-			id: Id::default(),
+-			callback: Default::default(),
+-			extensions: Default::default(),
+-		});
+-
+-		async fn read(reader: &mut ReadHalf<ChannelStream<Msg>>) -> io::Result<Vec<u8>> {
+-			let len = reader.read_u32().await?;
+-			let mut buf = vec![0; len as usize];
+-			reader.read_exact(&mut buf).await?;
+-			Ok(buf)
+-		}
+-
+-		async fn write(writer: &mut WriteHalf<ChannelStream<Msg>>, buf: Vec<u8>) -> io::Result<()> {
+-			if buf.is_empty() {
+-				Err(io::Error::from(ErrorKind::BrokenPipe))
+-			} else {
+-				writer.write_all(&buf).await
+-			}
+-		}
+-
+-		let me_ = me.clone();
+-		let (mut reader, mut writer) = tokio::io::split(stream);
+-		tokio::spawn(async move {
+-			while let Some(data) = rx.recv().await {
+-				if let Err(e) = write(&mut writer, data).await
+-					&& e.kind() == ErrorKind::BrokenPipe
+-				{
+-					rx.close();
+-					writer.shutdown().await.ok();
+-					for (id, cb) in me_.callback.lock().drain() {
+-						cb.send(responses::Status::connection_lost(id).into()).ok();
+-					}
+-					break;
+-				}
+-			}
+-		});
+-
+-		let me_ = me.clone();
+-		tokio::spawn(async move {
+-			loop {
+-				select! {
+-					result = read(&mut reader) => {
+-						let buf = match result {
+-							Ok(b) => b,
+-							Err(e) if e.kind() == ErrorKind::UnexpectedEof => {
+-								me_.tx.send(vec![]).ok();
+-								break;
+-							},
+-							Err(_) => continue,
+-						};
+-
+-						if let Ok(packet) = crate::from_bytes(&buf)
+-							&& let Some(cb) = me_.callback.lock().remove(&packet.id())
+-						{
+-							cb.send(packet).ok();
+-						}
+-					}
+-					_ = me_.tx.closed() => break,
+-				}
+-			}
+-		});
+-
+-		me
+-	}
+-
+-	pub async fn send<'a, I, O>(self: &Arc<Self>, input: I) -> Result<O, Error>
+-	where
+-		I: Into<Packet<'a>> + Serialize,
+-		O: TryFrom<Packet<'static>, Error = Error> + 'static,
+-	{
+-		self.send_with_timeout(input, Duration::from_secs(45)).await
+-	}
+-
+-	pub fn send_sync<'a, I>(self: &Arc<Self>, input: I) -> Result<Receiver, Error>
+-	where
+-		I: Into<Packet<'a>> + Serialize,
+-	{
+-		let mut request: Packet = input.into();
+-		if request.id() == 0 {
+-			request = request.with_id(self.id.next());
+-		}
+-
+-		let id = request.id();
+-		let (tx, rx) = oneshot::channel();
+-
+-		self.callback.lock().insert(id, tx);
+-		self.tx.send(crate::to_bytes(request)?)?;
+-		Ok(Receiver::new(self, id, rx))
+-	}
+-
+-	pub async fn send_with_timeout<'a, I, O>(
+-		self: &Arc<Self>,
+-		input: I,
+-		timeout: Duration,
+-	) -> Result<O, Error>
+-	where
+-		I: Into<Packet<'a>> + Serialize,
+-		O: TryFrom<Packet<'static>, Error = Error> + 'static,
+-	{
+-		match tokio::time::timeout(timeout, self.send_sync(input)?).await?? {
+-			Packet::Status(status) if TypeId::of::<O>() != TypeId::of::<responses::Status>() => {
+-				Err(Error::Status(status))
+-			}
+-			response => response.try_into(),
+-		}
+-	}
+-
+-	pub fn is_closed(self: &Arc<Self>) -> bool { self.tx.is_closed() }
+-}
++// z/OS stub
+diff --git a/yazi-shared/src/lib.rs b/yazi-shared/src/lib.rs
+index c51318f..aef9da5 100644
+--- a/yazi-shared/src/lib.rs
++++ b/yazi-shared/src/lib.rs
+@@ -1,3 +1,13 @@
++// z/OS: rustc 1.86-nightly feature gates for 2024-edition idioms
++#![feature(let_chains)]
++#![feature(if_let_guard)]
++#![feature(inline_const_pat)]
++#![feature(integer_sign_cast)]
++#![feature(round_char_boundary)]
++#![feature(inherent_str_constructors)]
++#![feature(os_str_display)]
++#![feature(const_precise_live_drops)]
++
+ yazi_macro::mod_pub!(data errors event loc path pool scheme shell strand translit url wtf8);
+ 
+ yazi_macro::mod_flat!(alias bytes chars completion_token condition debounce either env id layer localset natsort os predictor ro_cell source sync_cell terminal tests throttle time utf8);
+diff --git a/yazi-shared/src/loc/buf.rs b/yazi-shared/src/loc/buf.rs
+index 59db386..7af6005 100644
+--- a/yazi-shared/src/loc/buf.rs
++++ b/yazi-shared/src/loc/buf.rs
+@@ -253,7 +253,7 @@ where
+ }
+ 
+ impl LocBuf<std::path::PathBuf> {
+-	pub const fn empty() -> Self { Self { inner: std::path::PathBuf::new(), uri: 0, urn: 0 } }
++	pub fn empty() -> Self { Self { inner: std::path::PathBuf::new(), uri: 0, urn: 0 } }
+ }
+ 
+ #[cfg(test)]
+diff --git a/yazi-shared/src/loc/loc.rs b/yazi-shared/src/loc/loc.rs
+index a1824ee..e87ef2a 100644
+--- a/yazi-shared/src/loc/loc.rs
++++ b/yazi-shared/src/loc/loc.rs
+@@ -91,7 +91,7 @@ where
+ 
+ 		let name_len = name.len();
+ 		let prefix_len = unsafe {
+-			name.as_encoded_bytes().as_ptr().offset_from_unsigned(path.as_encoded_bytes().as_ptr())
++			name.as_encoded_bytes().as_ptr() as usize - path.as_encoded_bytes().as_ptr() as usize
+ 		};
+ 
+ 		let bytes = &path.as_encoded_bytes()[..prefix_len + name_len];
+diff --git a/yazi-shared/src/path/path.rs b/yazi-shared/src/path/path.rs
+index 030b957..21fa2c5 100644
+--- a/yazi-shared/src/path/path.rs
++++ b/yazi-shared/src/path/path.rs
+@@ -39,7 +39,7 @@ impl PartialEq<&std::path::Path> for PathDyn<'_> {
+ impl PartialEq<&str> for PathDyn<'_> {
+ 	fn eq(&self, other: &&str) -> bool {
+ 		match *self {
+-			PathDyn::Os(p) => p == *other,
++			PathDyn::Os(p) => p.as_os_str() == std::ffi::OsStr::new(other),
+ 			PathDyn::Unix(p) => p == typed_path::UnixPath::new(other),
+ 		}
+ 	}
+diff --git a/yazi-shared/src/url/buf.rs b/yazi-shared/src/url/buf.rs
+index 3acfca5..137a258 100644
+--- a/yazi-shared/src/url/buf.rs
++++ b/yazi-shared/src/url/buf.rs
+@@ -124,8 +124,8 @@ impl Hash for UrlBuf {
+ impl UrlBuf {
+ 	#[inline]
+ 	pub fn new() -> &'static Self {
+-		static U: UrlBuf = UrlBuf::Regular(LocBuf::empty());
+-		&U
++		static U: std::sync::OnceLock<&'static UrlBuf> = std::sync::OnceLock::new();
++		U.get_or_init(|| Box::leak(Box::new(UrlBuf::Regular(LocBuf::empty()))))
+ 	}
+ 
+ 	#[inline]
+diff --git a/yazi-vfs/Cargo.toml b/yazi-vfs/Cargo.toml
+index db0aad0..0cbaa14 100644
+--- a/yazi-vfs/Cargo.toml
++++ b/yazi-vfs/Cargo.toml
+@@ -20,11 +20,11 @@ yazi-shared = { path = "../yazi-shared", version = "25.12.29" }
+ 
+ # External dependencies
+ anyhow      = { workspace = true }
+-deadpool    = { version = "0.12.3", default-features = false, features = [ "managed", "rt_tokio_1" ] }
++deadpool    = { path = "/home/Harithamma-D/rust_overlays/deadpool-zos" }
+ futures     = { workspace = true }
+ hashbrown   = { workspace = true }
+ parking_lot = { workspace = true }
+-russh       = { workspace = true }
++russh       = { workspace = true, default-features = false }
+ tokio       = { workspace = true }
+ tracing     = { workspace = true }
+ typed-path  = { workspace = true }
+diff --git a/yazi-vfs/src/provider/dir_entry.rs b/yazi-vfs/src/provider/dir_entry.rs
+index 40b75e6..7234baa 100644
+--- a/yazi-vfs/src/provider/dir_entry.rs
++++ b/yazi-vfs/src/provider/dir_entry.rs
+@@ -5,6 +5,7 @@ use yazi_shared::{path::PathBufDyn, strand::StrandCow, url::UrlBuf};
+ 
+ pub enum DirEntry {
+ 	Local(yazi_fs::provider::local::DirEntry),
++	#[cfg(not(target_os = "zos"))]
+ 	Sftp(super::sftp::DirEntry),
+ }
+ 
+@@ -12,6 +13,7 @@ impl FileHolder for DirEntry {
+ 	async fn file_type(&self) -> io::Result<ChaType> {
+ 		match self {
+ 			Self::Local(entry) => entry.file_type().await,
++			#[cfg(not(target_os = "zos"))]
+ 			Self::Sftp(entry) => entry.file_type().await,
+ 		}
+ 	}
+@@ -19,6 +21,7 @@ impl FileHolder for DirEntry {
+ 	async fn metadata(&self) -> io::Result<Cha> {
+ 		match self {
+ 			Self::Local(entry) => entry.metadata().await,
++			#[cfg(not(target_os = "zos"))]
+ 			Self::Sftp(entry) => entry.metadata().await,
+ 		}
+ 	}
+@@ -26,6 +29,7 @@ impl FileHolder for DirEntry {
+ 	fn name(&self) -> StrandCow<'_> {
+ 		match self {
+ 			Self::Local(entry) => entry.name(),
++			#[cfg(not(target_os = "zos"))]
+ 			Self::Sftp(entry) => entry.name(),
+ 		}
+ 	}
+@@ -33,6 +37,7 @@ impl FileHolder for DirEntry {
+ 	fn path(&self) -> PathBufDyn {
+ 		match self {
+ 			Self::Local(entry) => entry.path(),
++			#[cfg(not(target_os = "zos"))]
+ 			Self::Sftp(entry) => entry.path(),
+ 		}
+ 	}
+@@ -40,6 +45,7 @@ impl FileHolder for DirEntry {
+ 	fn url(&self) -> UrlBuf {
+ 		match self {
+ 			Self::Local(entry) => entry.url(),
++			#[cfg(not(target_os = "zos"))]
+ 			Self::Sftp(entry) => entry.url(),
+ 		}
+ 	}
+diff --git a/yazi-vfs/src/provider/gate.rs b/yazi-vfs/src/provider/gate.rs
+index a62f946..8dccf14 100644
+--- a/yazi-vfs/src/provider/gate.rs
++++ b/yazi-vfs/src/provider/gate.rs
+@@ -49,7 +49,12 @@ impl FileBuilder for Gate {
+ 			SchemeKind::Archive => {
+ 				Err(io::Error::new(io::ErrorKind::Unsupported, "Unsupported filesystem: archive"))?
+ 			}
++			#[cfg(not(target_os = "zos"))]
+ 			SchemeKind::Sftp => self.build::<super::sftp::Gate>().open(url).await?.into(),
++			#[cfg(target_os = "zos")]
++			SchemeKind::Sftp => {
++				Err(io::Error::new(io::ErrorKind::Unsupported, "Unsupported filesystem: sftp"))?
++			}
+ 		})
+ 	}
+ 
+diff --git a/yazi-vfs/src/provider/mod.rs b/yazi-vfs/src/provider/mod.rs
+index 375515c..3b8ca38 100644
+--- a/yazi-vfs/src/provider/mod.rs
++++ b/yazi-vfs/src/provider/mod.rs
+@@ -1,5 +1,9 @@
++#[cfg(not(target_os = "zos"))]
+ yazi_macro::mod_pub!(sftp);
+ 
+ yazi_macro::mod_flat!(calculator copier dir_entry gate provider providers read_dir rw_file);
+ 
+-pub(super) fn init() { sftp::init(); }
++pub(super) fn init() {
++	#[cfg(not(target_os = "zos"))]
++	sftp::init();
++}
+diff --git a/yazi-vfs/src/provider/provider.rs b/yazi-vfs/src/provider/provider.rs
+index 35607d8..3a9110b 100644
+--- a/yazi-vfs/src/provider/provider.rs
++++ b/yazi-vfs/src/provider/provider.rs
+@@ -255,7 +255,10 @@ where
+ 	match url.as_url() {
+ 		Url::Regular(_) | Url::Search { .. } => yazi_fs::provider::local::try_absolute(url),
+ 		Url::Archive { .. } => None, // TODO
++		#[cfg(not(target_os = "zos"))]
+ 		Url::Sftp { .. } => crate::provider::sftp::try_absolute(url),
++		#[cfg(target_os = "zos")]
++		Url::Sftp { .. } => None,
+ 	}
+ }
+ 
+diff --git a/yazi-vfs/src/provider/providers.rs b/yazi-vfs/src/provider/providers.rs
+index 7a6f824..4e154b5 100644
+--- a/yazi-vfs/src/provider/providers.rs
++++ b/yazi-vfs/src/provider/providers.rs
+@@ -7,6 +7,8 @@ use yazi_shared::{path::{AsPath, PathBufDyn}, strand::AsStrand, url::{Url, UrlBu
+ #[derive(Clone)]
+ pub(super) enum Providers<'a> {
+ 	Local(yazi_fs::provider::local::Local<'a>),
++	#[cfg(not(target_os = "zos"))]
++	#[cfg(not(target_os = "zos"))]
+ 	Sftp(super::sftp::Sftp<'a>),
+ }
+ 
+@@ -20,6 +22,7 @@ impl<'a> Provider for Providers<'a> {
+ 	async fn absolute(&self) -> io::Result<Self::UrlCow> {
+ 		match self {
+ 			Self::Local(p) => p.absolute().await,
++			#[cfg(not(target_os = "zos"))]
+ 			Self::Sftp(p) => p.absolute().await,
+ 		}
+ 	}
+@@ -27,6 +30,7 @@ impl<'a> Provider for Providers<'a> {
+ 	async fn canonicalize(&self) -> io::Result<UrlBuf> {
+ 		match self {
+ 			Self::Local(p) => p.canonicalize().await,
++			#[cfg(not(target_os = "zos"))]
+ 			Self::Sftp(p) => p.canonicalize().await,
+ 		}
+ 	}
+@@ -34,6 +38,7 @@ impl<'a> Provider for Providers<'a> {
+ 	fn capabilities(&self) -> Capabilities {
+ 		match self {
+ 			Self::Local(p) => p.capabilities(),
++			#[cfg(not(target_os = "zos"))]
+ 			Self::Sftp(p) => p.capabilities(),
+ 		}
+ 	}
+@@ -41,6 +46,7 @@ impl<'a> Provider for Providers<'a> {
+ 	async fn casefold(&self) -> io::Result<UrlBuf> {
+ 		match self {
+ 			Self::Local(p) => p.casefold().await,
++			#[cfg(not(target_os = "zos"))]
+ 			Self::Sftp(p) => p.casefold().await,
+ 		}
+ 	}
+@@ -51,6 +57,7 @@ impl<'a> Provider for Providers<'a> {
+ 	{
+ 		match self {
+ 			Self::Local(p) => p.copy(to, attrs).await,
++			#[cfg(not(target_os = "zos"))]
+ 			Self::Sftp(p) => p.copy(to, attrs).await,
+ 		}
+ 	}
+@@ -62,6 +69,7 @@ impl<'a> Provider for Providers<'a> {
+ 	{
+ 		match self {
+ 			Self::Local(p) => p.copy_with_progress(to, attrs),
++			#[cfg(not(target_os = "zos"))]
+ 			Self::Sftp(p) => p.copy_with_progress(to, attrs),
+ 		}
+ 	}
+@@ -69,6 +77,7 @@ impl<'a> Provider for Providers<'a> {
+ 	async fn create(&self) -> io::Result<Self::File> {
+ 		Ok(match self {
+ 			Self::Local(p) => p.create().await?.into(),
++			#[cfg(not(target_os = "zos"))]
+ 			Self::Sftp(p) => p.create().await?.into(),
+ 		})
+ 	}
+@@ -76,6 +85,7 @@ impl<'a> Provider for Providers<'a> {
+ 	async fn create_dir(&self) -> io::Result<()> {
+ 		match self {
+ 			Self::Local(p) => p.create_dir().await,
++			#[cfg(not(target_os = "zos"))]
+ 			Self::Sftp(p) => p.create_dir().await,
+ 		}
+ 	}
+@@ -83,6 +93,7 @@ impl<'a> Provider for Providers<'a> {
+ 	async fn create_dir_all(&self) -> io::Result<()> {
+ 		match self {
+ 			Self::Local(p) => p.create_dir_all().await,
++			#[cfg(not(target_os = "zos"))]
+ 			Self::Sftp(p) => p.create_dir_all().await,
+ 		}
+ 	}
+@@ -93,6 +104,7 @@ impl<'a> Provider for Providers<'a> {
+ 	{
+ 		match self {
+ 			Self::Local(p) => p.hard_link(to).await,
++			#[cfg(not(target_os = "zos"))]
+ 			Self::Sftp(p) => p.hard_link(to).await,
+ 		}
+ 	}
+@@ -100,6 +112,7 @@ impl<'a> Provider for Providers<'a> {
+ 	async fn metadata(&self) -> io::Result<Cha> {
+ 		match self {
+ 			Self::Local(p) => p.metadata().await,
++			#[cfg(not(target_os = "zos"))]
+ 			Self::Sftp(p) => p.metadata().await,
+ 		}
+ 	}
+@@ -112,13 +125,20 @@ impl<'a> Provider for Providers<'a> {
+ 			K::Archive => {
+ 				Err(io::Error::new(io::ErrorKind::Unsupported, "Unsupported filesystem: archive"))?
+ 			}
++			#[cfg(not(target_os = "zos"))]
++			#[cfg(not(target_os = "zos"))]
+ 			K::Sftp => Self::Me::Sftp(super::sftp::Sftp::new(url).await?),
++			#[cfg(target_os = "zos")]
++			K::Sftp => {
++				Err(io::Error::new(io::ErrorKind::Unsupported, "Unsupported filesystem: sftp"))?
++			}
+ 		})
+ 	}
+ 
+ 	async fn open(&self) -> io::Result<Self::File> {
+ 		Ok(match self {
+ 			Self::Local(p) => p.open().await?.into(),
++			#[cfg(not(target_os = "zos"))]
+ 			Self::Sftp(p) => p.open().await?.into(),
+ 		})
+ 	}
+@@ -126,6 +146,7 @@ impl<'a> Provider for Providers<'a> {
+ 	async fn read_dir(self) -> io::Result<Self::ReadDir> {
+ 		Ok(match self {
+ 			Self::Local(p) => Self::ReadDir::Local(p.read_dir().await?),
++			#[cfg(not(target_os = "zos"))]
+ 			Self::Sftp(p) => Self::ReadDir::Sftp(p.read_dir().await?),
+ 		})
+ 	}
+@@ -133,6 +154,7 @@ impl<'a> Provider for Providers<'a> {
+ 	async fn read_link(&self) -> io::Result<PathBufDyn> {
+ 		match self {
+ 			Self::Local(p) => p.read_link().await,
++			#[cfg(not(target_os = "zos"))]
+ 			Self::Sftp(p) => p.read_link().await,
+ 		}
+ 	}
+@@ -140,6 +162,7 @@ impl<'a> Provider for Providers<'a> {
+ 	async fn remove_dir(&self) -> io::Result<()> {
+ 		match self {
+ 			Self::Local(p) => p.remove_dir().await,
++			#[cfg(not(target_os = "zos"))]
+ 			Self::Sftp(p) => p.remove_dir().await,
+ 		}
+ 	}
+@@ -147,6 +170,7 @@ impl<'a> Provider for Providers<'a> {
+ 	async fn remove_dir_all(&self) -> io::Result<()> {
+ 		match self {
+ 			Self::Local(p) => p.remove_dir_all().await,
++			#[cfg(not(target_os = "zos"))]
+ 			Self::Sftp(p) => p.remove_dir_all().await,
+ 		}
+ 	}
+@@ -154,6 +178,7 @@ impl<'a> Provider for Providers<'a> {
+ 	async fn remove_file(&self) -> io::Result<()> {
+ 		match self {
+ 			Self::Local(p) => p.remove_file().await,
++			#[cfg(not(target_os = "zos"))]
+ 			Self::Sftp(p) => p.remove_file().await,
+ 		}
+ 	}
+@@ -164,6 +189,7 @@ impl<'a> Provider for Providers<'a> {
+ 	{
+ 		match self {
+ 			Self::Local(p) => p.rename(to).await,
++			#[cfg(not(target_os = "zos"))]
+ 			Self::Sftp(p) => p.rename(to).await,
+ 		}
+ 	}
+@@ -175,6 +201,7 @@ impl<'a> Provider for Providers<'a> {
+ 	{
+ 		match self {
+ 			Self::Local(p) => p.symlink(original, is_dir).await,
++			#[cfg(not(target_os = "zos"))]
+ 			Self::Sftp(p) => p.symlink(original, is_dir).await,
+ 		}
+ 	}
+@@ -185,6 +212,7 @@ impl<'a> Provider for Providers<'a> {
+ 	{
+ 		match self {
+ 			Self::Local(p) => p.symlink_dir(original).await,
++			#[cfg(not(target_os = "zos"))]
+ 			Self::Sftp(p) => p.symlink_dir(original).await,
+ 		}
+ 	}
+@@ -195,6 +223,7 @@ impl<'a> Provider for Providers<'a> {
+ 	{
+ 		match self {
+ 			Self::Local(p) => p.symlink_file(original).await,
++			#[cfg(not(target_os = "zos"))]
+ 			Self::Sftp(p) => p.symlink_file(original).await,
+ 		}
+ 	}
+@@ -202,6 +231,7 @@ impl<'a> Provider for Providers<'a> {
+ 	async fn symlink_metadata(&self) -> io::Result<Cha> {
+ 		match self {
+ 			Self::Local(p) => p.symlink_metadata().await,
++			#[cfg(not(target_os = "zos"))]
+ 			Self::Sftp(p) => p.symlink_metadata().await,
+ 		}
+ 	}
+@@ -209,6 +239,7 @@ impl<'a> Provider for Providers<'a> {
+ 	async fn trash(&self) -> io::Result<()> {
+ 		match self {
+ 			Self::Local(p) => p.trash().await,
++			#[cfg(not(target_os = "zos"))]
+ 			Self::Sftp(p) => p.trash().await,
+ 		}
+ 	}
+@@ -216,6 +247,7 @@ impl<'a> Provider for Providers<'a> {
+ 	fn url(&self) -> Url<'_> {
+ 		match self {
+ 			Self::Local(p) => p.url(),
++			#[cfg(not(target_os = "zos"))]
+ 			Self::Sftp(p) => p.url(),
+ 		}
+ 	}
+@@ -226,6 +258,7 @@ impl<'a> Provider for Providers<'a> {
+ 	{
+ 		match self {
+ 			Self::Local(p) => p.write(contents).await,
++			#[cfg(not(target_os = "zos"))]
+ 			Self::Sftp(p) => p.write(contents).await,
+ 		}
+ 	}
+diff --git a/yazi-vfs/src/provider/read_dir.rs b/yazi-vfs/src/provider/read_dir.rs
+index 55e6315..f94354c 100644
+--- a/yazi-vfs/src/provider/read_dir.rs
++++ b/yazi-vfs/src/provider/read_dir.rs
+@@ -4,6 +4,7 @@ use yazi_fs::provider::DirReader;
+ 
+ pub enum ReadDir {
+ 	Local(yazi_fs::provider::local::ReadDir),
++	#[cfg(not(target_os = "zos"))]
+ 	Sftp(super::sftp::ReadDir),
+ }
+ 
+@@ -13,6 +14,7 @@ impl DirReader for ReadDir {
+ 	async fn next(&mut self) -> io::Result<Option<Self::Entry>> {
+ 		Ok(match self {
+ 			Self::Local(reader) => reader.next().await?.map(Self::Entry::Local),
++			#[cfg(not(target_os = "zos"))]
+ 			Self::Sftp(reader) => reader.next().await?.map(Self::Entry::Sftp),
+ 		})
+ 	}
+diff --git a/yazi-vfs/src/provider/rw_file.rs b/yazi-vfs/src/provider/rw_file.rs
+index 0b4e6e0..28b14a0 100644
+--- a/yazi-vfs/src/provider/rw_file.rs
++++ b/yazi-vfs/src/provider/rw_file.rs
+@@ -5,6 +5,8 @@ use yazi_fs::provider::Attrs;
+ 
+ pub enum RwFile {
+ 	Tokio(tokio::fs::File),
++	#[cfg(not(target_os = "zos"))]
++	#[cfg(not(target_os = "zos"))]
+ 	Sftp(Box<yazi_sftp::fs::File>),
+ }
+ 
+@@ -12,7 +14,9 @@ impl From<tokio::fs::File> for RwFile {
+ 	fn from(f: tokio::fs::File) -> Self { Self::Tokio(f) }
+ }
+ 
++#[cfg(not(target_os = "zos"))]
+ impl From<yazi_sftp::fs::File> for RwFile {
++	#[cfg(not(target_os = "zos"))]
+ 	fn from(f: yazi_sftp::fs::File) -> Self { Self::Sftp(Box::new(f)) }
+ }
+ 
+@@ -21,6 +25,7 @@ impl RwFile {
+ 	pub async fn metadata(&self) -> io::Result<yazi_fs::cha::Cha> {
+ 		Ok(match self {
+ 			Self::Tokio(f) => yazi_fs::cha::Cha::new("// FIXME", f.metadata().await?),
++			#[cfg(not(target_os = "zos"))]
+ 			Self::Sftp(f) => super::sftp::Cha::try_from(("// FIXME".as_bytes(), &f.fstat().await?))?.0,
+ 		})
+ 	}
+@@ -40,6 +45,7 @@ impl RwFile {
+ 				})
+ 				.await?;
+ 			}
++			#[cfg(not(target_os = "zos"))]
+ 			Self::Sftp(f) => {
+ 				if let Ok(attrs) = super::sftp::Attrs(attrs).try_into() {
+ 					f.fsetstat(&attrs).await?;
+@@ -53,7 +59,9 @@ impl RwFile {
+ 	pub async fn set_len(&self, size: u64) -> io::Result<()> {
+ 		Ok(match self {
+ 			Self::Tokio(f) => f.set_len(size).await?,
++			#[cfg(not(target_os = "zos"))]
+ 			Self::Sftp(f) => {
++				#[cfg(not(target_os = "zos"))]
+ 				f.fsetstat(&yazi_sftp::fs::Attrs { size: Some(size), ..Default::default() }).await?
+ 			}
+ 		})
+@@ -69,6 +77,7 @@ impl AsyncRead for RwFile {
+ 	) -> std::task::Poll<io::Result<()>> {
+ 		match &mut *self {
+ 			Self::Tokio(f) => Pin::new(f).poll_read(cx, buf),
++			#[cfg(not(target_os = "zos"))]
+ 			Self::Sftp(f) => Pin::new(f).poll_read(cx, buf),
+ 		}
+ 	}
+@@ -79,6 +88,7 @@ impl AsyncSeek for RwFile {
+ 	fn start_seek(mut self: Pin<&mut Self>, position: io::SeekFrom) -> io::Result<()> {
+ 		match &mut *self {
+ 			Self::Tokio(f) => Pin::new(f).start_seek(position),
++			#[cfg(not(target_os = "zos"))]
+ 			Self::Sftp(f) => Pin::new(f).start_seek(position),
+ 		}
+ 	}
+@@ -90,6 +100,7 @@ impl AsyncSeek for RwFile {
+ 	) -> std::task::Poll<io::Result<u64>> {
+ 		match &mut *self {
+ 			Self::Tokio(f) => Pin::new(f).poll_complete(cx),
++			#[cfg(not(target_os = "zos"))]
+ 			Self::Sftp(f) => Pin::new(f).poll_complete(cx),
+ 		}
+ 	}
+@@ -104,6 +115,7 @@ impl AsyncWrite for RwFile {
+ 	) -> std::task::Poll<Result<usize, io::Error>> {
+ 		match &mut *self {
+ 			Self::Tokio(f) => Pin::new(f).poll_write(cx, buf),
++			#[cfg(not(target_os = "zos"))]
+ 			Self::Sftp(f) => Pin::new(f).poll_write(cx, buf),
+ 		}
+ 	}
+@@ -115,6 +127,7 @@ impl AsyncWrite for RwFile {
+ 	) -> std::task::Poll<Result<(), io::Error>> {
+ 		match &mut *self {
+ 			Self::Tokio(f) => Pin::new(f).poll_flush(cx),
++			#[cfg(not(target_os = "zos"))]
+ 			Self::Sftp(f) => Pin::new(f).poll_flush(cx),
+ 		}
+ 	}
+@@ -126,6 +139,7 @@ impl AsyncWrite for RwFile {
+ 	) -> std::task::Poll<Result<(), io::Error>> {
+ 		match &mut *self {
+ 			Self::Tokio(f) => Pin::new(f).poll_shutdown(cx),
++			#[cfg(not(target_os = "zos"))]
+ 			Self::Sftp(f) => Pin::new(f).poll_shutdown(cx),
+ 		}
+ 	}
+@@ -138,6 +152,7 @@ impl AsyncWrite for RwFile {
+ 	) -> std::task::Poll<Result<usize, io::Error>> {
+ 		match &mut *self {
+ 			Self::Tokio(f) => Pin::new(f).poll_write_vectored(cx, bufs),
++			#[cfg(not(target_os = "zos"))]
+ 			Self::Sftp(f) => Pin::new(f).poll_write_vectored(cx, bufs),
+ 		}
+ 	}
+@@ -146,6 +161,7 @@ impl AsyncWrite for RwFile {
+ 	fn is_write_vectored(&self) -> bool {
+ 		match self {
+ 			Self::Tokio(f) => f.is_write_vectored(),
++			#[cfg(not(target_os = "zos"))]
+ 			Self::Sftp(f) => f.is_write_vectored(),
+ 		}
+ 	}
+diff --git a/yazi-watcher/src/lib.rs b/yazi-watcher/src/lib.rs
+index 614d027..2cc2c90 100644
+--- a/yazi-watcher/src/lib.rs
++++ b/yazi-watcher/src/lib.rs
+@@ -1,3 +1,7 @@
++// z/OS: rustc 1.86-nightly feature gates
++#![feature(let_chains)]
++#![feature(if_let_guard)]
++
+ yazi_macro::mod_pub!(local remote);
+ 
+ yazi_macro::mod_flat!(backend reporter watched watcher);
