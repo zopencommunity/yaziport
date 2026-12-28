@@ -17,9 +17,10 @@ Applied to the yazi v25.12.29 source for z/OS cross-compilation (56 files):
 6. **vendored-lua defaults off** in all plugin-consuming crates
 
 ## Native C dependency
-**Lua 5.4.7** built natively on z/OS with clang (ASCII char mode) —
-the plugin runtime. Headers built on LoP for mlua-sys (LUA_LIB,
-LUA_INC, LUA_LIB_NAME=lua env vars).
+**Lua** comes from the zopen `lua` dependency (luaport) — linked as
+`${LUA_HOME}/lib/liblua.a` at the final z/OS link. Headers for mlua-sys
+on the LoP leg use a separate LoP-side Lua build (LUA_LIB, LUA_INC,
+LUA_LIB_NAME=lua env vars).
 
 ## New z/OS crate overlays (on LoP, ~/rust_overlays/)
 - crossterm-zos: event-stream feature (background-thread Stream),
