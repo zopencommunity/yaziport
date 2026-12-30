@@ -1,5 +1,5 @@
 # bump: yazi-version /YAZI_VERSION="(.*)"/ https://github.com/sxyazi/yazi.git|semver:*
-YAZI_VERSION="25.12.29"
+YAZI_VERSION="26.9.1"
 
 ###
 ### Build control file for the yazi port
