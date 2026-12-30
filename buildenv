@@ -228,13 +228,14 @@ export PATH="$CARGO_HOME_BIN:$PATH"
 export RUSTC="$RUSTC_BIN"
 # rewrite the overlay-path placeholder in zos.patch to this user's
 # rust_overlays directory (runtime $HOME on the LoP machine)
-sed -i "s|@RUST_OVERLAYS@|${RUST_OVERLAYS:-$HOME/rust_overlays}|g" Cargo.toml */Cargo.toml 2>/dev/null || true
+export RUST_OVERLAYS="${RUST_OVERLAYS:-$HOME/rust_overlays}"
+sed -i "s|@RUST_OVERLAYS@|${RUST_OVERLAYS}|g" Cargo.toml */Cargo.toml 2>/dev/null || true
 export LIBGIT2_NO_VENDOR=1
-export LUA_LIB="$HOME/lua-lop/install/lib"
-export LUA_INC="$HOME/lua-lop/install/include"
+export LUA_LIB="${LUA_LIB:-$HOME/lua-lop/install/lib}"
+export LUA_INC="${LUA_INC:-$HOME/lua-lop/install/include}"
 export LUA_LINK=static
 export LUA_LIB_NAME=lua
-export PKG_CONFIG_PATH="$HOME/libgit2-lop/install/lib64/pkgconfig"
+export PKG_CONFIG_PATH="${PKG_CONFIG_PATH:-$HOME/libgit2-lop/install/lib64/pkgconfig}"
 export PKG_CONFIG_ALLOW_CROSS=1
 
 # The z/OS source changes (async->sync rewrite, dep removals, overlays,
