@@ -42,11 +42,11 @@ A from-scratch implementation of mio's API over `libc::poll()`:
   Other `mio::net` types are erroring stubs (tokio "net" feature should
   be disabled by ports).
 - Level-triggered semantics (poll); tokio works with it.
-- Local source of truth: `~/code/yaziport/mio_zos.rs` (pushed to LoP)
+- Local source of truth: `~/code/yaziport/shims/mio_zos.rs` (pushed to LoP)
 
 ### 2. `tokio-zos` overlay (LoP: `~/rust_overlays/tokio-zos/`, v1.55.0)
 - **`src/fs/read_dir.rs` REWRITTEN** (local copy:
-  `~/code/yaziport/tokio_read_dir_zos.rs`): std's DirEntry is not Send on
+  `~/code/yaziport/shims/tokio_read_dir_zos.rs`): std's DirEntry is not Send on
   z/OS (vendored libc dirent has a raw pointer) → entries are eagerly
   converted to plain Send data; each chunk re-scans the directory and
   skips already-returned entries (index-based). `metadata()` re-stats
@@ -176,8 +176,8 @@ repo/PR/release) then interactive TUI testing.
 | Item | Path |
 |---|---|
 | Port dir | `~/code/yaziport` |
-| mio-zos source of truth | `~/code/yaziport/mio_zos.rs` (push to LoP `~/rust_overlays/mio-zos/src/lib.rs`) |
-| tokio read_dir source | `~/code/yaziport/tokio_read_dir_zos.rs` (→ LoP `~/rust_overlays/tokio-zos/src/fs/read_dir.rs`) |
+| mio-zos source of truth | `~/code/yaziport/shims/mio_zos.rs` (push to LoP `~/rust_overlays/mio-zos/src/lib.rs`) |
+| tokio read_dir source | `~/code/yaziport/shims/tokio_read_dir_zos.rs` (→ LoP `~/rust_overlays/tokio-zos/src/fs/read_dir.rs`) |
 | Validation script | `~/code/yaziport/tokiotest_run.sh` |
 | LoP test crate | `/tmp/tokiotest` (on fxcomp9-01) |
 | z/OS link dir | `/tmp/tokiolink` (shims + binary) |
